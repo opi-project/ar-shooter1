@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>יריות AR</title>
+<style>
+  :root { --hud: rgba(0,0,0,.5); --accent: #ffd23f; --hit: #ff3b30; --ok: #30d158; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
+    font-family: -apple-system, "Segoe UI", Arial, sans-serif; color: #fff;
+    user-select: none; -webkit-user-select: none; touch-action: none; }
+  button, input, select { font: inherit; }
+  [hidden] { display: none !important; }
+  #stage { position: fixed; inset: 0; overflow: hidden; }
+  #cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #111; }
+  #targets { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+
+  /* מטרה וירטואלית */
+  .target { position: absolute; left: 0; top: 0; width: 100px; pointer-events: none; will-change: transform; }
+  .target .board { background: linear-gradient(160deg, #26282c, #0e0f11); border: 2px solid #3d4046; border-radius: 6px;
+    aspect-ratio: 1.15; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    color: #fff; font-weight: 800; box-shadow: 0 6px 14px rgba(0,0,0,.45); }
+  .target .ring { width: 34%; aspect-ratio: 1; border-radius: 50%; border: 3px solid #ff5a36; margin-bottom: 6%; }
+  .target .pole { width: 5%; height: 60px; background: #1a1b1e; margin: 0 auto; }
+  .target.pop { transition: opacity .2s, filter .2s; opacity: 0; filter: brightness(3); }
+
+  /* כוונת */
+  #cross { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; color: #fff;
+    transform: translate(-50%,-50%); pointer-events: none; }
+  #cross i { position: absolute; background: currentColor; box-shadow: 0 0 2px #000; }
+  #cross i:nth-child(1) { left: 21px; top: 0; width: 2px; height: 14px; }
+  #cross i:nth-child(2) { left: 21px; bottom: 0; width: 2px; height: 14px; }
+  #cross i:nth-child(3) { top: 21px; left: 0; height: 2px; width: 14px; }
+  #cross i:nth-child(4) { top: 21px; right: 0; height: 2px; width: 14px; }
+  #cross.hit { animation: hitmark .25s ease-out; }
+  @keyframes hitmark { 0% { transform: translate(-50%,-50%) scale(1.9) rotate(45deg); } 100% { transform: translate(-50%,-50%) scale(1) rotate(0); } }
+
+  /* אקדח */
+  #gunpos { position: absolute; left: 50%; bottom: -3vh; height: min(58vh, 95vw); aspect-ratio: 3 / 4;
+    transform: translateX(-30%); pointer-events: none; }
+  #gunwrap { width: 100%; height: 100%; transform-origin: 50% 100%; will-change: transform; }
+  #gunwrap svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 6px 10px rgba(0,0,0,.45)); }
+  #gunwrap.recoil { animation: recoil .16s ease-out; }
+  @keyframes recoil { 30% { transform: translateY(5%) rotate(-5deg) scale(1.06); } }
+  #gunwrap.reload { animation: reload 1.2s ease-in-out; }
+  @keyframes reload { 25%,75% { transform: translateY(18%) rotate(38deg) scale(.95); } }
+  #muzzle { position: absolute; left: 50%; top: -9%; width: 46%; aspect-ratio: 1; transform: translateX(-50%);
+    border-radius: 50%; opacity: 0;
+    background: radial-gradient(circle, #fff 0%, #ffe680 25%, rgba(255,150,0,.7) 50%, rgba(255,120,0,0) 70%); }
+  #muzzle.on { opacity: 1; }
+  #tracer { position: absolute; left: 50%; top: 50%; width: 3px; height: 22vh; background: linear-gradient(#ff3b30, rgba(255,59,48,0));
+    transform: translateX(-50%); opacity: 0; pointer-events: none; }
+  #tracer.on { opacity: .9; }
+  #screenflash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+  #screenflash.on { opacity: .15; }
+  #dmg { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .35s;
+    box-shadow: inset 0 0 90px 40px rgba(255,0,0,.75); }
+  #dmg.on { opacity: 1; transition: none; }
+
+  /* HUD – מיקום כמו בסרטון: שמאל = חיים וירי, ימין = טעינה ותחמושת */
+  #hud { position: absolute; inset: 0; pointer-events: none; direction: ltr; }
+  #hud > * { pointer-events: auto; }
+  .glass { background: var(--hud); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  #topbar { position: absolute; top: calc(10px + env(safe-area-inset-top)); left: calc(14px + env(safe-area-inset-left));
+    display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; text-shadow: 0 1px 3px #000; }
+  #pauseBtn { width: 38px; height: 38px; border-radius: 50%; border: 2px solid rgba(255,255,255,.8); color: #fff; font-size: 14px; padding: 0; }
+  #hpbox { position: absolute; left: calc(22px + env(safe-area-inset-left)); top: calc(60px + env(safe-area-inset-top));
+    display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; text-shadow: 0 1px 3px #000; pointer-events: none; }
+  #hpbar { width: 8px; height: 30vh; border-radius: 4px; background: rgba(255,255,255,.25); position: relative; overflow: hidden; }
+  #hpfill { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; background: #fff; border-radius: 4px; transition: height .2s, background .2s; }
+  #fireBtn { position: absolute; left: calc(26px + env(safe-area-inset-left)); bottom: calc(22px + env(safe-area-inset-bottom));
+    width: 92px; height: 92px; border-radius: 50%; border: 3px solid rgba(255,255,255,.85); background: rgba(255,255,255,.18); padding: 0; }
+  #fireBtn:active { background: rgba(255,255,255,.45); }
+  #rightbox { position: absolute; right: calc(18px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; align-items: center; gap: 10px; }
+  #reloadBtn { width: 50px; height: 50px; border-radius: 50%; border: 2px solid rgba(255,255,255,.85); color: #fff; font-size: 24px; line-height: 1; padding: 0; }
+  #ammoBars { display: flex; flex-direction: column-reverse; gap: 2px; pointer-events: none; }
+  #ammoBars b { width: 16px; height: 4px; border-radius: 2px; background: var(--accent); }
+  #ammoBars b.off { background: rgba(255,255,255,.22); }
+  #roster { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right));
+    border-radius: 12px; padding: 6px 10px; font-size: 13px; font-weight: 600; pointer-events: none; direction: rtl; }
+  #roster div { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+  #roster .dot, .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; flex: none; border: 1px solid rgba(255,255,255,.7); }
+  #roster .mini { width: 46px; height: 5px; background: rgba(255,255,255,.25); border-radius: 3px; overflow: hidden; }
+  #roster .mini i { display: block; height: 100%; background: #fff; }
+  #roster .out { opacity: .4; text-decoration: line-through; }
+  #msg { position: absolute; left: 50%; top: 26%; transform: translateX(-50%); font-size: 28px; font-weight: 800; direction: rtl;
+    color: var(--accent); text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity .15s; pointer-events: none; white-space: nowrap; }
+  #msg.on { opacity: 1; }
+  #dead { position: absolute; inset: 0; background: rgba(120,0,0,.45); display: flex; align-items: center; justify-content: center;
+    font-size: 30px; font-weight: 800; text-align: center; pointer-events: none; direction: rtl; text-shadow: 0 2px 6px #000; }
+  #status { position: absolute; left: 50%; bottom: calc(8px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    font-size: 12px; padding: 4px 10px; border-radius: 10px; pointer-events: none; direction: rtl; white-space: nowrap; }
+
+  /* מסכים */
+  .screen { position: absolute; inset: 0; background: rgba(13,15,18,.94); z-index: 10; overflow: auto; touch-action: pan-y;
+    display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 12px;
+    padding: calc(16px + env(safe-area-inset-top)) 20px calc(16px + env(safe-area-inset-bottom)); text-align: center; }
+  #pause { background: rgba(13,15,18,.8); }
+  .screen h1 { margin: 0; font-size: 30px; }
+  .screen h2 { margin: 0; font-size: 22px; }
+  .screen p { margin: 0; max-width: 460px; line-height: 1.5; color: #c9ced6; font-size: 14px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; align-items: center; }
+  .big { border: 0; border-radius: 14px; background: var(--accent); color: #111; font-size: 18px; font-weight: 800; padding: 12px 22px; }
+  .big.alt { background: #2b3038; color: #fff; }
+  .big:disabled { opacity: .4; }
+  input, select { border-radius: 12px; border: 1px solid #444b55; background: #1b1f25; color: #fff; padding: 11px 12px; font-size: 17px; text-align: center; }
+  #nameIn { width: 180px; } #codeIn { width: 110px; letter-spacing: 3px; }
+  #codeOut { font-size: 40px; font-weight: 800; letter-spacing: 6px; color: var(--accent); direction: ltr; }
+  .cbtn { width: 58px; height: 58px; border-radius: 50%; border: 3px solid transparent; position: relative; }
+  .cbtn.mine { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,.3); }
+  .cbtn:disabled { opacity: .25; }
+  #plist { display: flex; flex-direction: column; gap: 6px; font-size: 16px; font-weight: 600; }
+  #plist div, #results div { display: flex; align-items: center; gap: 8px; justify-content: center; }
+  #err, #lobbyErr { color: #ff8a80; font-size: 14px; min-height: 18px; max-width: 460px; }
+  #results { display: flex; flex-direction: column; gap: 6px; font-size: 16px; }
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="cam" playsinline muted autoplay></video>
+  <div id="targets"></div>
+  <div id="screenflash"></div>
+  <div id="tracer"></div>
+
+  <div id="gunpos"><div id="gunwrap">
+    <div id="muzzle"></div>
+    <svg viewBox="0 0 300 400" aria-hidden="true">
+      <defs>
+        <linearGradient id="slide" x1="0" x2="1"><stop offset="0" stop-color="#101113"/><stop offset=".5" stop-color="#34373c"/><stop offset="1" stop-color="#101113"/></linearGradient>
+        <linearGradient id="glove" x1="0" x2="1"><stop offset="0" stop-color="#2b2e33"/><stop offset=".5" stop-color="#5a5f67"/><stop offset="1" stop-color="#2b2e33"/></linearGradient>
+      </defs>
+      <path d="M88 400 L104 300 Q150 280 196 300 L224 400 Z" fill="url(#glove)"/>
+      <rect x="121" y="52" width="58" height="150" rx="7" fill="url(#slide)"/>
+      <rect x="121" y="52" width="58" height="12" rx="5" fill="#0b0b0c"/>
+      <rect x="125" y="38" width="14" height="18" rx="2" fill="#0b0b0c"/>
+      <rect x="161" y="38" width="14" height="18" rx="2" fill="#0b0b0c"/>
+      <rect x="146" y="30" width="8" height="14" rx="2" fill="#18191b"/>
+      <circle cx="132" cy="46" r="2.6" fill="#e9e9e9"/><circle cx="168" cy="46" r="2.6" fill="#e9e9e9"/>
+      <circle cx="150" cy="36" r="2.4" fill="#ff5a36"/>
+      <rect x="134" y="92" width="32" height="54" rx="5" fill="#b08d57"/>
+      <rect x="140" y="100" width="20" height="5" rx="2" fill="#8a6c3f"/>
+      <rect x="140" y="110" width="20" height="5" rx="2" fill="#8a6c3f"/>
+      <rect x="140" y="120" width="20" height="5" rx="2" fill="#8a6c3f"/>
+      <path d="M92 318 Q78 240 104 192 Q150 168 198 192 Q224 240 208 318 Q150 340 92 318 Z" fill="url(#glove)"/>
+      <rect x="84" y="198" width="46" height="24" rx="12" fill="#4a4f57"/>
+      <rect x="80" y="226" width="48" height="24" rx="12" fill="#444950"/>
+      <rect x="82" y="254" width="46" height="24" rx="12" fill="#3e4249"/>
+      <path d="M186 186 Q214 170 218 204 Q218 236 196 246 Q182 220 186 186 Z" fill="#4f545c"/>
+      <path d="M104 300 Q150 316 196 300" stroke="#1d1f22" stroke-width="5" fill="none" stroke-linecap="round"/>
+    </svg>
+  </div></div>
+
+  <div id="cross"><i></i><i></i><i></i><i></i></div>
+  <div id="dmg"></div>
+
+  <div id="hud" hidden>
+    <div id="topbar"><button id="pauseBtn" class="glass" type="button">❚❚</button><span id="timer">0:00</span><span id="scoreTxt"></span></div>
+    <div id="hpbox"><span id="hpnum">100</span><div id="hpbar"><div id="hpfill"></div></div></div>
+    <button id="fireBtn" type="button" aria-label="ירי"></button>
+    <div id="rightbox"><div id="ammoBars"></div><button id="reloadBtn" class="glass" type="button" aria-label="טעינה">↻</button></div>
+    <div id="roster" class="glass"></div>
+    <div id="msg"></div>
+    <div id="dead" hidden>נפסלת<br>ממתינים לסיום הסיבוב…</div>
+    <div id="status" class="glass">זיהוי אנשים: טוען…</div>
+  </div>
+
+  <!-- תפריט ראשי -->
+  <div id="menu" class="screen">
+    <h1>יריות AR</h1>
+    <p>המצלמה היא העיניים שלכם. מכוונים על שחקן אחר, יורים, ומי שנגמרים לו החיים — בחוץ.</p>
+    <input id="nameIn" maxlength="12" placeholder="השם שלך" autocomplete="off">
+    <div class="row">
+      <button id="hostBtn" class="big" type="button">פתיחת חדר</button>
+      <button id="soloBtn" class="big alt" type="button">אימון לבד</button>
+    </div>
+    <div class="row">
+      <input id="codeIn" inputmode="numeric" maxlength="4" placeholder="קוד חדר" autocomplete="off">
+      <button id="joinBtn" class="big alt" type="button">הצטרפות</button>
+    </div>
+    <div id="err"></div>
+  </div>
+
+  <!-- לובי -->
+  <div id="lobby" class="screen" hidden>
+    <h2>קוד החדר</h2>
+    <div id="codeOut">----</div>
+    <div class="row"><span>סוג משחק:</span>
+      <select id="modeSel">
+        <option value="1v1">1 על 1</option>
+        <option value="2v2">זוג נגד זוג</option>
+        <option value="ffa3">3 שחקנים — כולם על כולם</option>
+        <option value="ffa4">4 שחקנים — כולם על כולם</option>
+      </select>
+    </div>
+    <p id="colorHint">בחרו צבע ולבשו חולצה בצבע הזה — כך המשחק מזהה במי פגעתם.</p>
+    <div id="colorRow" class="row"></div>
+    <div id="plist"></div>
+    <div class="row">
+      <button id="startBtn" class="big" type="button">התחל משחק</button>
+      <button id="leaveBtn" class="big alt" type="button">יציאה</button>
+    </div>
+    <div id="lobbyErr"></div>
+  </div>
+
+  <!-- השהיה -->
+  <div id="pause" class="screen" hidden>
+    <h2 id="pauseTitle">הפסקה</h2>
+    <p id="pauseNote"></p>
+    <div class="row">
+      <button id="resumeBtn" class="big" type="button">חזרה למשחק</button>
+      <button id="quitBtn" class="big alt" type="button">יציאה</button>
+    </div>
+  </div>
+
+  <!-- סיום -->
+  <div id="over" class="screen" hidden>
+    <h1 id="overTitle">סוף המשחק</h1>
+    <div id="results"></div>
+    <div class="row">
+      <button id="againBtn" class="big" type="button">משחק חוזר</button>
+      <button id="exitBtn" class="big alt" type="button">יציאה</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script type="module">
+const $ = id => document.getElementById(id);
+const cam = $('cam'), gun = $('gunwrap'), cross = $('cross');
+
+const COLORS = [
+  { id: 'red',    name: 'אדום', css: '#ff3b30' },
+  { id: 'blue',   name: 'כחול', css: '#0a84ff' },
+  { id: 'green',  name: 'ירוק', css: '#30d158' },
+  { id: 'yellow', name: 'צהוב', css: '#ffd60a' }
+];
+const colorOf = id => COLORS.find(c => c.id === id) || COLORS[0];
+const MODES = {
+  '1v1':  { n: 2, label: '1 על 1' },
+  '2v2':  { n: 4, label: 'זוג נגד זוג' },
+  'ffa3': { n: 3, label: '3 שחקנים — כולם על כולם' },
+  'ffa4': { n: 4, label: '4 שחקנים — כולם על כולם' }
+};
+const DMG = 20, MAG = 12, ROUND = 180, SOLO_TIME = 60, FIRE_GAP = 220, RELOAD_MS = 1200, PREFIX = 'ar-yeriot-room-';
+
+let me = { id: 'solo', name: 'שחקן' };
+let role = 'solo';            // solo | host | client
+let peer = null, conns = new Map(), hostConn = null;
+let G = null;                 // מצב המשחק (מהמארח)
+let hostTick = 0, soloTick = 0, lastPhase = '';
+let ammo = MAG, reloading = false, lastShot = 0, paused = false;
+let detector = null, actx = null, camReady = false, msgTimer = 0, aimTimer = 0;
+
+/* ================= מצלמה, חיישנים, צליל ================= */
+let ori = null;
+function askMotion() {
+  try {
+    const D = window.DeviceOrientationEvent;
+    if (D && typeof D.requestPermission === 'function') D.requestPermission().catch(() => {});
+  } catch (e) {}
+  window.addEventListener('deviceorientation', e => { if (e.alpha != null && e.beta != null) ori = e; });
+}
+async function initDevice() {
+  if (camReady) return true;
+  askMotion();   // חייב לקרות בתוך לחיצה
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) { actx = null; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $('err').textContent = 'אין גישה למצלמה. צריך לפתוח את הדף ב-Safari או Chrome דרך כתובת https.';
+    return false;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    cam.srcObject = stream; await cam.play();
+  } catch (e) {
+    $('err').textContent = 'לא התקבלה גישה למצלמה. אשרו את ההרשאה ונסו שוב. (' + (e && e.name || 'שגיאה') + ')';
+    return false;
+  }
+  camReady = true;
+  try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
+  loadDetector();
+  return true;
+}
+function shotSound() {
+  if (!actx) return;
+  const t = actx.currentTime, len = 0.28;
+  const buf = actx.createBuffer(1, Math.floor(actx.sampleRate * len), actx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
+  const src = actx.createBufferSource(); src.buffer = buf;
+  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(5000, t); lp.frequency.exponentialRampToValueAtTime(500, t + len);
+  const g = actx.createGain(); g.gain.value = 0.9;
+  src.connect(lp); lp.connect(g); g.connect(actx.destination); src.start(t);
+  tone(160, 0, 0.18, 'sine', 0.8, 40);
+}
+function tone(freq, when = 0, dur = 0.05, type = 'square', vol = 0.25, endFreq = 0) {
+  if (!actx) return;
+  const t = actx.currentTime + when, o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (endFreq) o.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+
+/* ================= זיהוי אדם + צבע ================= */
+async function loadDetector() {
+  const st = $('status');
+  try {
+    const base = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+    const { ObjectDetector, FilesetResolver } = await import(base + '/vision_bundle.mjs');
+    const vision = await FilesetResolver.forVisionTasks(base + '/wasm');
+    detector = await ObjectDetector.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite', delegate: 'GPU' },
+      runningMode: 'VIDEO', scoreThreshold: 0.35, categoryAllowlist: ['person'], maxResults: 5 });
+    st.textContent = 'זיהוי אנשים: פעיל';
+    setTimeout(() => { st.hidden = true; }, 2500);
+  } catch (e) {
+    detector = null;
+    st.textContent = 'זיהוי אנשים לא נטען — הזיהוי לפי צבע בלבד';
+    setTimeout(() => { st.hidden = true; }, 5000);
+  }
+}
+const probe = document.createElement('canvas'); probe.width = probe.height = 32;
+const pctx = probe.getContext('2d', { willReadFrequently: true });
+function classify(r, g, b) {
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+  if (mx < 60 || d / mx < 0.38) return null;      // כהה מדי או אפור/לבן
+  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h = (h * 60 + 360) % 360;
+  if (h < 16 || h > 338) return 'red';
+  if (h >= 42 && h <= 68) return 'yellow';
+  if (h >= 80 && h <= 165) return 'green';
+  if (h >= 190 && h <= 262) return 'blue';
+  return null;
+}
+// מחזיר { person, color } למה שנמצא על הכוונת (מרכז התמונה)
+function detectAim() {
+  const out = { person: false, color: null };
+  const vw = cam.videoWidth, vh = cam.videoHeight;
+  if (cam.readyState < 2 || !vw) return out;
+  const cx = vw / 2, cy = vh / 2;
+  let sx, sy, sw, sh, thr;
+  if (detector) {
+    let box = null;
+    try {
+      const res = detector.detectForVideo(cam, performance.now());
+      for (const d of res.detections || []) {
+        const b = d.boundingBox;
+        if (b && cx >= b.originX && cx <= b.originX + b.width && cy >= b.originY && cy <= b.originY + b.height) { box = b; break; }
+      }
+    } catch (e) {}
+    if (!box) return out;
+    out.person = true;
+    sx = box.originX + box.width * 0.25; sw = box.width * 0.5;      // אזור החולצה
+    sy = box.originY + box.height * 0.18; sh = box.height * 0.42; thr = 0.14;
+  } else {
+    const s = vh * 0.16; sx = cx - s / 2; sy = cy - s / 2; sw = sh = s; thr = 0.3;
+  }
+  sx = Math.max(0, sx); sy = Math.max(0, sy); sw = Math.min(vw - sx, sw); sh = Math.min(vh - sy, sh);
+  if (sw < 4 || sh < 4) return out;
+  try {
+    pctx.drawImage(cam, sx, sy, sw, sh, 0, 0, 32, 32);
+    const px = pctx.getImageData(0, 0, 32, 32).data, cnt = {};
+    for (let i = 0; i < px.length; i += 4) { const c = classify(px[i], px[i + 1], px[i + 2]); if (c) cnt[c] = (cnt[c] || 0) + 1; }
+    let best = null, bn = 0;
+    for (const c in cnt) if (cnt[c] > bn) { bn = cnt[c]; best = c; }
+    if (best && bn / 1024 >= thr) out.color = best;
+  } catch (e) {}
+  return out;
+}
+// למי הירייה נספרת: מזהה צבע, 'any' (במשחק 1 על 1) או null
+function aimTarget() {
+  if (!G || role === 'solo') return null;
+  const a = detectAim(), my = myPlayer();
+  if (G.mode === '1v1') {
+    if (a.person && (!a.color || a.color !== (my && my.color))) return 'any';
+    const opp = G.players.find(p => p.id !== me.id);
+    return (opp && a.color === opp.color) ? 'any' : null;
+  }
+  if (!a.color || (my && a.color === my.color)) return null;
+  return G.players.some(p => p.color === a.color && p.hp > 0) ? a.color : null;
+}
+function aimLoop() {
+  if (!G || G.phase !== 'play' || paused || role === 'solo') { cross.style.color = '#fff'; return; }
+  const t = aimTarget();
+  if (!t) cross.style.color = '#fff';
+  else if (t === 'any') cross.style.color = 'var(--hit)';
+  else cross.style.color = colorOf(t).css;
+}
+
+/* ================= רשת (PeerJS — בלי שרת משלנו) ================= */
+const teamOf = (p, mode) => mode === '2v2' ? ((p.color === 'red' || p.color === 'yellow') ? 'A' : 'B') : p.id;
+const myPlayer = () => G && G.players.find(p => p.id === me.id);
+
+function hostBroadcast() {
+  const msg = { t: 'state', s: G };
+  conns.forEach(c => { try { c.send(msg); } catch (e) {} });
+  applyState(G);
+}
+function hostEmit(ev) { conns.forEach(c => { try { c.send(ev); } catch (e) {} }); handleEvent(ev); }
+function freeColor(except) {
+  const used = G.players.filter(p => p.id !== except).map(p => p.color);
+  const f = COLORS.find(c => !used.includes(c.id)); return f ? f.id : null;
+}
+function hostAdd(id, name, color) {
+  if (G.players.some(p => p.id === id)) return true;
+  if (G.phase !== 'lobby' || G.players.length >= MODES[G.mode].n) return false;
+  const taken = G.players.some(p => p.color === color);
+  G.players.push({ id, name: String(name || 'שחקן').slice(0, 12), color: (!color || taken) ? freeColor(id) : color, hp: 100, kills: 0 });
+  return true;
+}
+function hostMsg(id, m) {
+  if (!m || typeof m !== 'object') return;
+  if (m.t === 'join') {
+    if (!hostAdd(id, m.name, m.color)) { const c = conns.get(id); if (c) { try { c.send({ t: 'full' }); } catch (e) {} } return; }
+    hostBroadcast();
+  } else if (m.t === 'color') {
+    const p = G.players.find(p => p.id === id);
+    if (p && G.phase === 'lobby' && COLORS.some(c => c.id === m.color) && !G.players.some(q => q.id !== id && q.color === m.color)) { p.color = m.color; hostBroadcast(); }
+  } else if (m.t === 'hit') resolveHit(id, m.target);
+}
+function resolveHit(sid, target) {
+  if (!G || G.phase !== 'play') return;
+  const s = G.players.find(p => p.id === sid);
+  if (!s || s.hp <= 0) return;
+  let t = null;
+  if (target === 'any') {
+    const foes = G.players.filter(p => p.hp > 0 && teamOf(p, G.mode) !== teamOf(s, G.mode));
+    if (foes.length === 1) t = foes[0];
+  } else t = G.players.find(p => p.color === target);
+  if (!t || t.hp <= 0 || teamOf(t, G.mode) === teamOf(s, G.mode)) return;
+  t.hp = Math.max(0, t.hp - DMG);
+  if (t.hp === 0) s.kills++;
+  hostEmit({ t: 'ev', from: s.id, to: t.id, dead: t.hp === 0 });
+  checkWin(); hostBroadcast();
+}
+function teamLabel(team) {
+  if (G.mode === '2v2') return team === 'A' ? 'הקבוצה האדומה־צהובה' : 'הקבוצה הכחולה־ירוקה';
+  const p = G.players.find(p => p.id === team); return p ? p.name : '';
+}
+function finish(winnerText) { G.phase = 'over'; G.winner = winnerText; clearInterval(hostTick); }
+function checkWin() {
+  const alive = [...new Set(G.players.filter(p => p.hp > 0).map(p => teamOf(p, G.mode)))];
+  if (alive.length <= 1) finish(alive.length ? teamLabel(alive[0]) : 'תיקו');
+}
+function hostStart() {
+  if (G.players.length < 2) return;
+  G.players.forEach(p => { p.hp = 100; p.kills = 0; });
+  G.phase = 'play'; G.remaining = ROUND; G.winner = null;
+  clearInterval(hostTick);
+  hostTick = setInterval(() => {
+    if (G.phase !== 'play') return;
+    G.remaining--;
+    if (G.remaining <= 0) {   // נגמר הזמן: מנצח מי שנשארו לו הכי הרבה חיים
+      const sum = {};
+      G.players.forEach(p => { const k = teamOf(p, G.mode); sum[k] = (sum[k] || 0) + p.hp; });
+      const top = Math.max(...Object.values(sum)), tops = Object.keys(sum).filter(k => sum[k] === top);
+      finish(tops.length === 1 ? teamLabel(tops[0]) : 'תיקו');
+    }
+    hostBroadcast();
+  }, 1000);
+  hostBroadcast();
+}
+function hostDrop(id) {
+  conns.delete(id);
+  if (!G) return;
+  if (G.phase === 'lobby') G.players = G.players.filter(p => p.id !== id);
+  else { const p = G.players.find(p => p.id === id); if (p) p.hp = 0; if (G.phase === 'play') checkWin(); }
+  hostBroadcast();
+}
+function openRoom(tries = 0) {
+  const code = String(Math.floor(1000 + Math.random() * 9000));
+  role = 'host'; me.id = 'host';
+  peer = new Peer(PREFIX + code);
+  peer.on('open', () => {
+    G = { mode: '1v1', phase: 'lobby', code, players: [], remaining: 0, winner: null };
+    hostAdd('host', me.name, 'red'); applyState(G);
+  });
+  peer.on('connection', c => {
+    c.on('open', () => conns.set(c.peer, c));
+    c.on('data', m => hostMsg(c.peer, m));
+    c.on('close', () => hostDrop(c.peer));
+    c.on('error', () => hostDrop(c.peer));
+  });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id' && tries < 5) { try { peer.destroy(); } catch (x) {} openRoom(tries + 1); }
+    else if (!G) { $('err').textContent = 'לא הצלחתי לפתוח חדר. בדקו את החיבור לאינטרנט. (' + e.type + ')'; show('menu'); }
+  });
+}
+function joinRoom(code) {
+  role = 'client';
+  peer = new Peer();
+  peer.on('open', id => {
+    me.id = id;
+    hostConn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+    hostConn.on('open', () => hostConn.send({ t: 'join', name: me.name }));
+    hostConn.on('data', m => {
+      if (!m) return;
+      if (m.t === 'state') applyState(m.s);
+      else if (m.t === 'ev') handleEvent(m);
+      else if (m.t === 'full') backToMenu('החדר מלא או שהמשחק כבר התחיל.');
+    });
+    hostConn.on('close', () => backToMenu('החיבור למארח נותק.'));
+  });
+  peer.on('error', e => backToMenu(e.type === 'peer-unavailable' ? 'לא נמצא חדר עם הקוד הזה.' : 'בעיית חיבור. (' + e.type + ')'));
+}
+function backToMenu(text) {
+  try { if (peer) peer.destroy(); } catch (e) {}
+  peer = null; hostConn = null; conns.clear(); G = null; role = 'solo'; lastPhase = '';
+  clearInterval(hostTick); clearInterval(soloTick);
+  $('hud').hidden = true; clearTargets(); show('menu'); $('err').textContent = text || '';
+}
+
+/* ================= מצב משחק ותצוגה ================= */
+function show(id) { for (const s of ['menu', 'lobby', 'pause', 'over']) $(s).hidden = s !== id; }
+const fmt = s => Math.floor(Math.max(0, s) / 60) + ':' + String(Math.max(0, s) % 60).padStart(2, '0');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function applyState(s) {
+  G = s;
+  if (G.phase !== lastPhase) {
+    if (G.phase === 'lobby') { $('hud').hidden = true; show('lobby'); }
+    if (G.phase === 'play') { ammo = MAG; reloading = false; paused = false; $('hud').hidden = false; show(null); if (role === 'solo') spawnTargets(); }
+    if (G.phase === 'over') { $('hud').hidden = true; clearTargets(); renderOver(); show('over'); tone(660, 0, .15, 'sine', .4); tone(880, .16, .25, 'sine', .4); }
+    lastPhase = G.phase;
+  }
+  if (G.phase === 'lobby') renderLobby();
+  if (G.phase === 'play') renderHud();
+}
+function renderLobby() {
+  $('codeOut').textContent = G.code;
+  const sel = $('modeSel'); sel.value = G.mode; sel.disabled = role !== 'host';
+  const my = myPlayer(), row = $('colorRow'); row.innerHTML = '';
+  COLORS.forEach(c => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'cbtn' + (my && my.color === c.id ? ' mine' : ''); b.style.background = c.css;
+    b.setAttribute('aria-label', c.name);
+    b.disabled = G.players.some(p => p.color === c.id && p.id !== me.id);
+    b.addEventListener('click', () => pickColor(c.id));
+    row.appendChild(b);
+  });
+  $('colorHint').textContent = 'בחרו צבע ולבשו חולצה בצבע הזה — כך המשחק מזהה במי פגעתם.' +
+    (G.mode === '2v2' ? ' קבוצות: אדום + צהוב נגד כחול + ירוק.' : '');
+  $('plist').innerHTML = G.players.map(p =>
+    `<div><span class="dot" style="background:${colorOf(p.color).css}"></span>${esc(p.name)}${p.id === me.id ? ' (את/ה)' : ''}${p.id === 'host' ? ' · מארח' : ''}</div>`).join('') +
+    `<div style="color:#8b93a0;font-weight:400">${G.players.length} מתוך ${MODES[G.mode].n} שחקנים</div>`;
+  $('startBtn').hidden = role !== 'host';
+  $('startBtn').disabled = G.players.length < 2;
+  $('lobbyErr').textContent = role === 'host' ? '' : 'ממתינים שהמארח יתחיל…';
+}
+function pickColor(c) {
+  if (role === 'host') hostMsg('host', { t: 'color', color: c });
+  else if (hostConn) hostConn.send({ t: 'color', color: c });
+}
+function renderHud() {
+  const my = myPlayer() || { hp: 100 };
+  $('timer').textContent = fmt(G.remaining);
+  $('scoreTxt').textContent = role === 'solo' ? '· ' + (G.score || 0) + ' נק׳' : '';
+  $('hpnum').textContent = my.hp;
+  $('hpfill').style.height = my.hp + '%';
+  $('hpfill').style.background = my.hp <= 40 ? 'var(--hit)' : '#fff';
+  $('hpbox').hidden = role === 'solo';
+  $('dead').hidden = !(role !== 'solo' && my.hp <= 0);
+  let bars = '';
+  for (let i = 0; i < MAG; i++) bars += `<b class="${i < ammo ? '' : 'off'}"></b>`;
+  $('ammoBars').innerHTML = bars;
+  const ro = $('roster'); ro.hidden = role === 'solo';
+  if (role !== 'solo') ro.innerHTML = G.players.map(p =>
+    `<div class="${p.hp <= 0 ? 'out' : ''}"><span class="dot" style="background:${colorOf(p.color).css}"></span>${esc(p.name)}<span class="mini"><i style="width:${p.hp}%"></i></span></div>`).join('');
+}
+function renderOver() {
+  if (role === 'solo') {
+    $('overTitle').textContent = 'נגמר הזמן';
+    $('results').innerHTML = `<div style="font-size:26px;font-weight:800">${G.score || 0} נקודות</div>`;
+    $('againBtn').hidden = false;
+  } else {
+    $('overTitle').textContent = G.winner === 'תיקו' ? 'תיקו' : 'ניצחון: ' + G.winner;
+    $('results').innerHTML = [...G.players].sort((a, b) => b.kills - a.kills || b.hp - a.hp).map(p =>
+      `<div><span class="dot" style="background:${colorOf(p.color).css}"></span>${esc(p.name)} — ${p.kills} חיסולים · ${p.hp} חיים</div>`).join('');
+    $('againBtn').hidden = role !== 'host';
+  }
+}
+function say(text, ms = 800) {
+  const m = $('msg'); m.textContent = text; m.classList.add('on');
+  clearTimeout(msgTimer); msgTimer = setTimeout(() => m.classList.remove('on'), ms);
+}
+function replay(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+function handleEvent(ev) {
+  if (!G) return;
+  const name = id => { const p = G.players.find(p => p.id === id); return p ? p.name : ''; };
+  if (ev.to === me.id) {
+    $('dmg').classList.add('on'); setTimeout(() => $('dmg').classList.remove('on'), 60);
+    if (navigator.vibrate) navigator.vibrate(ev.dead ? [120, 60, 200] : 120);
+    tone(120, 0, .2, 'sawtooth', .5, 60);
+    say(ev.dead ? name(ev.from) + ' חיסל/ה אותך' : 'נפגעת!', 900);
+  } else if (ev.from === me.id) {
+    replay(cross, 'hit'); tone(1200, 0, .06, 'sine', .35);
+    say(ev.dead ? 'חיסלת את ' + name(ev.to) + '!' : 'פגיעה ב' + name(ev.to), ev.dead ? 1400 : 700);
+  }
+}
+
+/* ================= ירי וטעינה ================= */
+function shoot() {
+  if (!G || G.phase !== 'play' || paused || reloading) return;
+  const my = myPlayer(); if (role !== 'solo' && (!my || my.hp <= 0)) return;
+  const now = performance.now(); if (now - lastShot < FIRE_GAP) return; lastShot = now;
+  if (ammo <= 0) { tone(900, 0, .04); say('מחסנית ריקה'); return; }
+  ammo--;
+  shotSound(); if (navigator.vibrate) navigator.vibrate(30);
+  replay(gun, 'recoil');
+  for (const id of ['muzzle', 'screenflash', 'tracer']) $(id).classList.add('on');
+  setTimeout(() => { for (const id of ['muzzle', 'screenflash', 'tracer']) $(id).classList.remove('on'); }, 60);
+  if (role === 'solo') soloShot();
+  else {
+    const t = aimTarget();
+    if (t) { if (role === 'host') resolveHit('host', t); else if (hostConn) hostConn.send({ t: 'hit', target: t }); }
+  }
+  renderHud();
+}
+function reload() {
+  if (!G || G.phase !== 'play' || paused || reloading || ammo === MAG) return;
+  reloading = true;
+  gun.classList.remove('recoil'); replay(gun, 'reload');
+  tone(500, 0.35, 0.05); tone(700, 0.85, 0.05);
+  setTimeout(() => { ammo = MAG; reloading = false; gun.classList.remove('reload'); if (G && G.phase === 'play') renderHud(); }, RELOAD_MS);
+}
+
+/* ================= אימון לבד: מטרות וירטואליות של 500 ================= */
+let targets = [];
+const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const crossP = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+// בסיס המצלמה בעולם מתוך חיישן הכיוון: f קדימה, u למעלה על המסך, r ימינה
+function basis() {
+  if (!ori) return null;
+  const k = Math.PI / 180, a = ori.alpha * k, b = ori.beta * k, g = ori.gamma * k;
+  const cA = Math.cos(a), sA = Math.sin(a), cB = Math.cos(b), sB = Math.sin(b), cG = Math.cos(g), sG = Math.sin(g);
+  const X = [cA * cG - sA * sB * sG, cG * sA + cA * sB * sG, -cB * sG];
+  const Y = [-cB * sA, cA * cB, sB];
+  const Z = [cG * sA * sB + cA * sG, sA * sG - cA * cG * sB, cB * cG];
+  const f = [-Z[0], -Z[1], -Z[2]];
+  // "למעלה" על המסך = ציר המכשיר שהכי קרוב לכיוון מעלה בעולם (עובד לאורך ולרוחב)
+  const cands = [X, [-X[0], -X[1], -X[2]], Y, [-Y[0], -Y[1], -Y[2]]];
+  let u = cands[0]; for (const c of cands) if (c[2] > u[2]) u = c;
+  return { f, u, r: crossP(f, u) };
+}
+function newTarget() {
+  const el = document.createElement('div'); el.className = 'target';
+  el.innerHTML = '<div class="board"><div class="ring"></div><span>500</span></div><div class="pole"></div>';
+  $('targets').appendChild(el);
+  const t = { el, dir: null, x: 0.2 + Math.random() * 0.6, y: 0.2 + Math.random() * 0.4, vx: (Math.random() - .5) * 0.1, vy: (Math.random() - .5) * 0.06, px: -999, py: -999, size: 0 };
+  const B = basis();
+  if (B) {
+    const h = norm([B.f[0], B.f[1], 0]), hr = [h[1], -h[0], 0];
+    const yaw = (Math.random() * 110 - 55) * Math.PI / 180, pitch = (Math.random() * 28 - 6) * Math.PI / 180;
+    t.dir = norm([h[0] * Math.cos(yaw) + hr[0] * Math.sin(yaw), h[1] * Math.cos(yaw) + hr[1] * Math.sin(yaw), Math.tan(pitch)]);
+  }
+  targets.push(t);
+}
+function spawnTargets() { clearTargets(); for (let i = 0; i < 2; i++) newTarget(); requestAnimationFrame(drawTargets); }
+function clearTargets() { targets.forEach(t => t.el.remove()); targets = []; }
+let lastT = 0;
+function drawTargets(ts) {
+  if (!targets.length) return;
+  const dt = Math.min(0.05, (ts - lastT) / 1000 || 0); lastT = ts;
+  const W = innerWidth, H = innerHeight, focal = Math.max(W, H) * 0.85, B = basis();
+  for (const t of targets) {
+    t.size = Math.min(W, H) * 0.3;
+    if (t.dir && B) {
+      const z = dot(t.dir, B.f);
+      if (z > 0.15) { t.px = W / 2 + dot(t.dir, B.r) / z * focal; t.py = H / 2 - dot(t.dir, B.u) / z * focal; }
+      else { t.px = t.py = -9999; }
+    } else {
+      if (!paused) { t.x += t.vx * dt; t.y += t.vy * dt; }
+      if (t.x < 0.12 || t.x > 0.88) t.vx *= -1;
+      if (t.y < 0.15 || t.y > 0.65) t.vy *= -1;
+      t.px = t.x * W; t.py = t.y * H;
+    }
+    t.el.style.width = t.size + 'px';
+    t.el.style.transform = `translate(${t.px - t.size / 2}px, ${t.py - t.size * 0.43}px)`;
+  }
+  requestAnimationFrame(drawTargets);
+}
+function soloShot() {
+  const W = innerWidth, H = innerHeight;
+  const t = targets.find(t => Math.abs(t.px - W / 2) < t.size * 0.5 && Math.abs(t.py - H / 2) < t.size * 0.45);
+  if (!t) return;
+  G.score += 500; replay(cross, 'hit'); tone(1200, 0, .06, 'sine', .35); say('+500', 500);
+  t.el.classList.add('pop'); const el = t.el; setTimeout(() => el.remove(), 220);
+  targets = targets.filter(x => x !== t);
+  setTimeout(() => { if (G && role === 'solo' && G.phase === 'play') newTarget(); }, 500);
+}
+function startSolo() {
+  role = 'solo'; me.id = 'solo'; lastPhase = '';
+  applyState({ mode: 'solo', phase: 'play', players: [{ id: 'solo', name: me.name, color: 'red', hp: 100, kills: 0 }], remaining: SOLO_TIME, score: 0 });
+  clearInterval(soloTick);
+  soloTick = setInterval(() => {
+    if (!G || role !== 'solo' || G.phase !== 'play' || paused) return;
+    G.remaining--;
+    if (G.remaining <= 0) { clearInterval(soloTick); G.phase = 'over'; }
+    applyState(G);
+  }, 1000);
+}
+
+/* ================= אירועים ================= */
+function readName() { me.name = ($('nameIn').value || '').trim().slice(0, 12) || 'שחקן'; try { localStorage.setItem('arName', me.name); } catch (e) {} }
+try { $('nameIn').value = localStorage.getItem('arName') || ''; } catch (e) {}
+
+$('soloBtn').addEventListener('click', async () => { readName(); if (await initDevice()) startSolo(); });
+$('hostBtn').addEventListener('click', async () => {
+  readName(); if (!(await initDevice())) return;
+  if (typeof Peer === 'undefined') { $('err').textContent = 'רכיב הרשת לא נטען. בדקו את החיבור לאינטרנט ורעננו.'; return; }
+  $('err').textContent = 'פותח חדר…'; openRoom();
+});
+$('joinBtn').addEventListener('click', async () => {
+  readName();
+  const code = $('codeIn').value.replace(/\D/g, '');
+  if (code.length !== 4) { $('err').textContent = 'הקלידו קוד חדר בן 4 ספרות.'; return; }
+  if (!(await initDevice())) return;
+  if (typeof Peer === 'undefined') { $('err').textContent = 'רכיב הרשת לא נטען. בדקו את החיבור לאינטרנט ורעננו.'; return; }
+  $('err').textContent = 'מתחבר…'; joinRoom(code);
+});
+$('modeSel').addEventListener('change', e => {
+  if (role !== 'host' || !G) return;
+  const m = e.target.value;
+  if (G.players.length > MODES[m].n) { e.target.value = G.mode; $('lobbyErr').textContent = 'יש בחדר יותר שחקנים ממה שהמצב הזה מאפשר.'; return; }
+  G.mode = m; hostBroadcast();
+});
+$('startBtn').addEventListener('click', () => { if (role === 'host') hostStart(); });
+$('leaveBtn').addEventListener('click', () => backToMenu(''));
+$('exitBtn').addEventListener('click', () => backToMenu(''));
+$('quitBtn').addEventListener('click', () => { paused = false; backToMenu(''); });
+$('againBtn').addEventListener('click', () => {
+  if (role === 'solo') startSolo();
+  else if (role === 'host') { G.phase = 'lobby'; G.players.forEach(p => { p.hp = 100; p.kills = 0; }); hostBroadcast(); }
+});
+$('pauseBtn').addEventListener('click', () => {
+  paused = true;
+  $('pauseNote').textContent = role === 'solo' ? '' : 'שימו לב: המשחק ממשיך אצל שאר השחקנים.';
+  show('pause');
+});
+$('resumeBtn').addEventListener('click', () => { paused = false; show(null); });
+$('fireBtn').addEventListener('pointerdown', e => { e.preventDefault(); shoot(); });
+$('reloadBtn').addEventListener('pointerdown', e => { e.preventDefault(); reload(); });
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('visibilitychange', () => { if (!document.hidden && camReady) cam.play().catch(() => {}); });
+aimTimer = setInterval(aimLoop, 200);
+</script>
+</body>
+</html>
