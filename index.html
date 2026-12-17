@@ -37,19 +37,8 @@
   #cross.hit { animation: hitmark .25s ease-out; }
   @keyframes hitmark { 0% { transform: translate(-50%,-50%) scale(1.9) rotate(45deg); } 100% { transform: translate(-50%,-50%) scale(1) rotate(0); } }
 
-  /* אקדח */
-  #gunpos { position: absolute; left: 50%; bottom: -3vh; height: min(58vh, 95vw); aspect-ratio: 3 / 4;
-    transform: translateX(-30%); pointer-events: none; }
-  #gunwrap { width: 100%; height: 100%; transform-origin: 50% 100%; will-change: transform; }
-  #gunwrap svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 6px 10px rgba(0,0,0,.45)); }
-  #gunwrap.recoil { animation: recoil .16s ease-out; }
-  @keyframes recoil { 30% { transform: translateY(5%) rotate(-5deg) scale(1.06); } }
-  #gunwrap.reload { animation: reload 1.2s ease-in-out; }
-  @keyframes reload { 25%,75% { transform: translateY(18%) rotate(38deg) scale(.95); } }
-  #muzzle { position: absolute; left: 50%; top: -9%; width: 46%; aspect-ratio: 1; transform: translateX(-50%);
-    border-radius: 50%; opacity: 0;
-    background: radial-gradient(circle, #fff 0%, #ffe680 25%, rgba(255,150,0,.7) 50%, rgba(255,120,0,0) 70%); }
-  #muzzle.on { opacity: 1; }
+  /* אקדח וידיים בתלת־ממד */
+  #gun3d { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   #tracer { position: absolute; left: 50%; top: 50%; width: 3px; height: 22vh; background: linear-gradient(#ff3b30, rgba(255,59,48,0));
     transform: translateX(-50%); opacity: 0; pointer-events: none; }
   #tracer.on { opacity: .9; }
@@ -126,33 +115,7 @@
   <div id="screenflash"></div>
   <div id="tracer"></div>
 
-  <div id="gunpos"><div id="gunwrap">
-    <div id="muzzle"></div>
-    <svg viewBox="0 0 300 400" aria-hidden="true">
-      <defs>
-        <linearGradient id="slide" x1="0" x2="1"><stop offset="0" stop-color="#101113"/><stop offset=".5" stop-color="#34373c"/><stop offset="1" stop-color="#101113"/></linearGradient>
-        <linearGradient id="glove" x1="0" x2="1"><stop offset="0" stop-color="#2b2e33"/><stop offset=".5" stop-color="#5a5f67"/><stop offset="1" stop-color="#2b2e33"/></linearGradient>
-      </defs>
-      <path d="M88 400 L104 300 Q150 280 196 300 L224 400 Z" fill="url(#glove)"/>
-      <rect x="121" y="52" width="58" height="150" rx="7" fill="url(#slide)"/>
-      <rect x="121" y="52" width="58" height="12" rx="5" fill="#0b0b0c"/>
-      <rect x="125" y="38" width="14" height="18" rx="2" fill="#0b0b0c"/>
-      <rect x="161" y="38" width="14" height="18" rx="2" fill="#0b0b0c"/>
-      <rect x="146" y="30" width="8" height="14" rx="2" fill="#18191b"/>
-      <circle cx="132" cy="46" r="2.6" fill="#e9e9e9"/><circle cx="168" cy="46" r="2.6" fill="#e9e9e9"/>
-      <circle cx="150" cy="36" r="2.4" fill="#ff5a36"/>
-      <rect x="134" y="92" width="32" height="54" rx="5" fill="#b08d57"/>
-      <rect x="140" y="100" width="20" height="5" rx="2" fill="#8a6c3f"/>
-      <rect x="140" y="110" width="20" height="5" rx="2" fill="#8a6c3f"/>
-      <rect x="140" y="120" width="20" height="5" rx="2" fill="#8a6c3f"/>
-      <path d="M92 318 Q78 240 104 192 Q150 168 198 192 Q224 240 208 318 Q150 340 92 318 Z" fill="url(#glove)"/>
-      <rect x="84" y="198" width="46" height="24" rx="12" fill="#4a4f57"/>
-      <rect x="80" y="226" width="48" height="24" rx="12" fill="#444950"/>
-      <rect x="82" y="254" width="46" height="24" rx="12" fill="#3e4249"/>
-      <path d="M186 186 Q214 170 218 204 Q218 236 196 246 Q182 220 186 186 Z" fill="#4f545c"/>
-      <path d="M104 300 Q150 316 196 300" stroke="#1d1f22" stroke-width="5" fill="none" stroke-linecap="round"/>
-    </svg>
-  </div></div>
+  <canvas id="gun3d"></canvas>
 
   <div id="cross"><i></i><i></i><i></i><i></i></div>
   <div id="dmg"></div>
@@ -227,10 +190,11 @@
   </div>
 </div>
 
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script type="module">
 const $ = id => document.getElementById(id);
-const cam = $('cam'), gun = $('gunwrap'), cross = $('cross');
+const cam = $('cam'), cross = $('cross');
 
 const COLORS = [
   { id: 'red',    name: 'אדום', css: '#ff3b30' },
@@ -245,7 +209,7 @@ const MODES = {
   'ffa3': { n: 3, label: '3 שחקנים — כולם על כולם' },
   'ffa4': { n: 4, label: '4 שחקנים — כולם על כולם' }
 };
-const DMG = 20, MAG = 12, ROUND = 180, SOLO_TIME = 60, FIRE_GAP = 220, RELOAD_MS = 1200, PREFIX = 'ar-yeriot-room-';
+const DMG = 20, MAG = 12, ROUND = 180, SOLO_TIME = 60, FIRE_GAP = 220, RELOAD_MS = 1900, PREFIX = 'ar-yeriot-room-';
 
 let me = { id: 'solo', name: 'שחקן' };
 let role = 'solo';            // solo | host | client
@@ -254,6 +218,9 @@ let G = null;                 // מצב המשחק (מהמארח)
 let hostTick = 0, soloTick = 0, lastPhase = '';
 let ammo = MAG, reloading = false, lastShot = 0, paused = false;
 let detector = null, actx = null, camReady = false, msgTimer = 0, aimTimer = 0;
+let gun3d = null;             // האקדח התלת־ממדי (נטען בנפרד; המשחק עובד גם אם הטעינה נכשלת)
+import('./gun3d.js').then(m => { gun3d = m.initGun($('gun3d')); if (G && G.phase === 'play') gun3d.start(); })
+  .catch(e => { console.warn('gun3d', e); });
 
 /* ================= מצלמה, חיישנים, צליל ================= */
 let ori = null;
@@ -512,6 +479,7 @@ function backToMenu(text) {
   try { if (peer) peer.destroy(); } catch (e) {}
   peer = null; hostConn = null; conns.clear(); G = null; role = 'solo'; lastPhase = '';
   clearInterval(hostTick); clearInterval(soloTick);
+  if (gun3d) gun3d.stop();
   $('hud').hidden = true; clearTargets(); show('menu'); $('err').textContent = text || '';
 }
 
@@ -523,9 +491,9 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 function applyState(s) {
   G = s;
   if (G.phase !== lastPhase) {
-    if (G.phase === 'lobby') { $('hud').hidden = true; show('lobby'); }
-    if (G.phase === 'play') { ammo = MAG; reloading = false; paused = false; $('hud').hidden = false; show(null); if (role === 'solo') spawnTargets(); }
-    if (G.phase === 'over') { $('hud').hidden = true; clearTargets(); renderOver(); show('over'); tone(660, 0, .15, 'sine', .4); tone(880, .16, .25, 'sine', .4); }
+    if (G.phase === 'lobby') { $('hud').hidden = true; show('lobby'); if (gun3d) gun3d.stop(); }
+    if (G.phase === 'play') { ammo = MAG; reloading = false; paused = false; $('hud').hidden = false; show(null); if (gun3d) { gun3d.reset(); gun3d.resize(); gun3d.start(); } if (role === 'solo') spawnTargets(); }
+    if (G.phase === 'over') { if (gun3d) gun3d.stop(); $('hud').hidden = true; clearTargets(); renderOver(); show('over'); tone(660, 0, .15, 'sine', .4); tone(880, .16, .25, 'sine', .4); }
     lastPhase = G.phase;
   }
   if (G.phase === 'lobby') renderLobby();
@@ -611,9 +579,9 @@ function shoot() {
   if (ammo <= 0) { tone(900, 0, .04); say('מחסנית ריקה'); return; }
   ammo--;
   shotSound(); if (navigator.vibrate) navigator.vibrate(30);
-  replay(gun, 'recoil');
-  for (const id of ['muzzle', 'screenflash', 'tracer']) $(id).classList.add('on');
-  setTimeout(() => { for (const id of ['muzzle', 'screenflash', 'tracer']) $(id).classList.remove('on'); }, 60);
+  if (gun3d) gun3d.fire(ammo === 0);
+  for (const id of ['screenflash', 'tracer']) $(id).classList.add('on');
+  setTimeout(() => { for (const id of ['screenflash', 'tracer']) $(id).classList.remove('on'); }, 60);
   if (role === 'solo') soloShot();
   else {
     const t = aimTarget();
@@ -624,9 +592,9 @@ function shoot() {
 function reload() {
   if (!G || G.phase !== 'play' || paused || reloading || ammo === MAG) return;
   reloading = true;
-  gun.classList.remove('recoil'); replay(gun, 'reload');
-  tone(500, 0.35, 0.05); tone(700, 0.85, 0.05);
-  setTimeout(() => { ammo = MAG; reloading = false; gun.classList.remove('reload'); if (G && G.phase === 'play') renderHud(); }, RELOAD_MS);
+  if (gun3d) gun3d.reload();
+  tone(420, 0.28, 0.05); tone(650, 1.24, 0.06); tone(300, 1.26, 0.08, 'sine', 0.4); tone(900, 1.52, 0.04); tone(200, 1.53, 0.07, 'sine', 0.4);
+  setTimeout(() => { ammo = MAG; reloading = false; if (G && G.phase === 'play') renderHud(); }, RELOAD_MS);
 }
 
 /* ================= אימון לבד: מטרות וירטואליות של 500 ================= */
