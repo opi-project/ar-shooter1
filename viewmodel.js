@@ -10,7 +10,7 @@ export const WEAPON_DEFS = {
   rifle: { url: new URL('./assets/rifle.glb', import.meta.url).href, speed: { shoot: 1.8, reload: 2.25, take: 1.5 }, pitch: 0.16, fov: [50, 72] },
   scar: { url: new URL('./assets/scar.glb', import.meta.url).href, speed: { shoot: 1.6, reload: 1.75, take: 1.3 }, pitch: 0.16, fov: [50, 72],
     idleFrom: 'shoot', cam: { pos: [0.06, 1.58, -0.12], look: [-0.02, 1.42, 0.9] }, rigid: { scale: -0.125, offset: [0, 0, 0] } },
-  pistol: { url: new URL('./assets/pistol.glb', import.meta.url).href, speed: { shoot: 1.3, reload: 1.6, take: 1.0 }, pitch: 0.3, fov: [52, 74], relief: 1.5,
+  pistol: { url: new URL('./assets/pistol.glb', import.meta.url).href, speed: { shoot: 1.3, reload: 1.6, take: 1.0 }, pitch: 0.3, fov: [52, 74], relief: 1.5, hip: [0.22, 0.2, -0.75],
     // בקובץ האקדח חלקי הנשק יושבים במקום שגוי (פגם בהמרה) — ממקמים אותם מחדש ומצמידים כל חלק לעצם שלו
     rigid: { scale: 0.0568, offset: [1.8, 0, 0] } }
 };
@@ -81,7 +81,7 @@ export async function initViewmodel(canvas, ids) {
 
   const W = {};      // נשקים טעונים
   let active = null, onReloadDone = null, clock = 0, flashUntil = 0;
-  let adsWanted = false, adsT = 0;      // כניסה לכוונות: 0 = מהמותן, 1 = דרך הכוונות
+  let adsWanted = false, adsT = 0, locating = false;      // כניסה לכוונות: 0 = מהמותן, 1 = דרך הכוונות
   const hipPos = new THREE.Vector3(), hipQuat = new THREE.Quaternion(), adsM = new THREE.Matrix4(), adsQuat = new THREE.Quaternion();
 
   async function load(id) {
@@ -151,19 +151,17 @@ export async function initViewmodel(canvas, ids) {
     } else if (w.def.cam) {
       camera.position.fromArray(w.def.cam.pos); camera.up.set(0, 1, 0); camera.lookAt(_t.fromArray(w.def.cam.look));
     }
-    // מעבר חלק בין מבט מהמותן למבט דרך הכוונות
-    if (w.ads && adsT > 0.001) {
-      hipPos.copy(camera.position); hipQuat.copy(camera.quaternion);
-      adsM.lookAt(w.ads.eye, w.ads.look, w.ads.up); adsQuat.setFromRotationMatrix(adsM);
+    // אחרי שאותר קו הכוונות: המצלמה קבועה ומביטה לאורך הקנה, ונעה בין נקודת המותן לנקודת הכוונות
+    if (w.hip && !locating) {
       const k = adsT * adsT * (3 - 2 * adsT);
-      camera.position.lerpVectors(hipPos, w.ads.eye, k); camera.quaternion.slerpQuaternions(hipQuat, adsQuat, k);
+      camera.position.lerpVectors(w.hip.eye, w.ads.eye, k); camera.quaternion.copy(w.viewQuat);
     }
     camera.updateMatrixWorld(true);
   }
   // הלוע = הנקודה בנשק הרחוקה ביותר מהמצלמה; אליה מוצמדים ההבזק והאור
   function locateMuzzle(w) {
     if (!w.gunMeshes.length) return;
-    syncCamera(w);
+    locating = true; syncCamera(w); locating = false;
     const v = new THREE.Vector3(), inv = new THREE.Matrix4().copy(camera.matrixWorld).invert(), pts = [];
     let hostMesh = null, far = Infinity;
     for (const m of w.gunMeshes) {
@@ -202,6 +200,14 @@ export async function initViewmodel(canvas, ids) {
       const r0 = flat(rear), f0 = flat(front), dir = f0.clone().sub(r0).normalize();
       const eye = r0.clone().addScaledVector(dir, -L * (w.def.relief || 0.42));
       w.ads = { eye, look: f0.clone().addScaledVector(dir, L), up: gunUp.clone() };
+      // מבט מהמותן: אותו כיוון מבט כמו דרך הכוונות (הקנה מצביע תמיד אל הכוונת שבמרכז המסך),
+      // רק שהעין גבוהה יותר, שמאלה ומעט אחורה — כך שהנשק יושב בפינה הימנית־תחתונה
+      const h = w.def.hip || [0.06, 0.065, -0.2], upv = new THREE.Vector3().crossVectors(side, dir).normalize();
+      if (upv.dot(gunUp) < 0) upv.negate();
+      const right = new THREE.Vector3().crossVectors(dir, upv).normalize();
+      w.ads.up = upv;
+      w.hip = { eye: eye.clone().addScaledVector(upv, L * h[0]).addScaledVector(right, -L * h[1]).addScaledVector(dir, -L * h[2]) };
+      adsM.lookAt(eye, w.ads.look, upv); w.viewQuat = new THREE.Quaternion().setFromRotationMatrix(adsM);
     }
     camera.near = Math.max(0.01, depth * 0.01); camera.far = depth * 40; camera.updateProjectionMatrix();   // שה-near לא יחתוך את הידיים
   }
@@ -224,7 +230,7 @@ export async function initViewmodel(canvas, ids) {
     const canAds = adsWanted && w.muzzleReady && (w.current === w.A.idle || w.current === w.A.shoot);
     adsT = Math.max(0, Math.min(1, adsT + (canAds ? dt / 0.13 : -dt / 0.2)));
     w.mixer.update(dt);
-    if (!w.muzzleReady && w.current === w.A.idle) { const keep = adsT; adsT = 0; locateMuzzle(w); adsT = keep; }
+    if (!w.muzzleReady && w.current === w.A.idle) locateMuzzle(w);
     syncCamera(w);
     const f = w.def.fov, baseFov = camera.aspect >= 1 ? f[0] : f[1], fov = baseFov * (1 - 0.24 * adsT);
     if (Math.abs(fov - camera.fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
@@ -247,7 +253,9 @@ export async function initViewmodel(canvas, ids) {
     for (const k in W) W[k].model.visible = false;
     if (active) { active.flash.visible = false; active.light.intensity = 0; }
     active = w; w.model.visible = true; onReloadDone = null; flashUntil = 0; adsT = 0;
-    w.mixer.stopAllAction(); w.current = null; play(w, w.A.take ? 'take' : 'idle');     // שליפה ואז מנוחה
+    w.mixer.stopAllAction(); w.current = null;
+    if (!w.muzzleReady) { play(w, 'idle'); w.mixer.update(0); locateMuzzle(w); w.mixer.stopAllAction(); w.current = null; }   // איתור הלוע והכוונות בתנוחת המנוחה
+    play(w, w.A.take ? 'take' : 'idle');     // שליפה ואז מנוחה
     resize(); return true;
   }
 
@@ -277,6 +285,8 @@ export async function initViewmodel(canvas, ids) {
       if (o.pitch != null) w.def.pitch = o.pitch;
       if (o.cam) w.def.cam = o.cam;
       if (o.fov) w.def.fov = [o.fov, o.fov];
+      if (o.hip) { w.def.hip = o.hip; w.muzzleReady = false; }
+      if (o.relief) { w.def.relief = o.relief; w.muzzleReady = false; }
       setWeapon(o.weapon); w.mixer.stopAllAction(); w.current = null;
       // קודם תנוחת מנוחה כדי לאתר את הלוע, ואז הקליפ המבוקש
       play(w, 'idle'); w.mixer.update(0); if (!w.muzzleReady) locateMuzzle(w);
