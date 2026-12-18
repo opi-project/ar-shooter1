@@ -65,8 +65,12 @@
   #rightbox { position: absolute; right: calc(18px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom));
     display: flex; flex-direction: column; align-items: center; gap: 10px; }
   #reloadBtn { width: 50px; height: 50px; border-radius: 50%; border: 2px solid rgba(255,255,255,.85); color: #fff; font-size: 24px; line-height: 1; padding: 0; }
-  #ammoBars { display: flex; flex-direction: column-reverse; gap: 2px; pointer-events: none; }
-  #ammoBars b { width: 16px; height: 4px; border-radius: 2px; background: var(--accent); }
+  #ammoBars { display: flex; flex-direction: column-reverse; gap: 1.5px; pointer-events: none; }
+  #ammoBars b { width: 16px; height: 3px; border-radius: 2px; background: var(--accent); }
+  #ammoTxt { font-size: 15px; font-weight: 800; text-shadow: 0 1px 3px #000; pointer-events: none; text-align: center; line-height: 1.25; direction: rtl; }
+  #ammoTxt small { display: block; font-size: 11px; font-weight: 600; opacity: .9; }
+  #swapBtn { width: 50px; height: 50px; border-radius: 50%; border: 2px solid rgba(255,255,255,.85); color: #fff; font-size: 22px; line-height: 1; padding: 0; }
+  #wpnSel { font-size: 16px; }
   #ammoBars b.off { background: rgba(255,255,255,.22); }
   #roster { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right));
     border-radius: 12px; padding: 6px 10px; font-size: 13px; font-weight: 600; pointer-events: none; direction: rtl; }
@@ -124,7 +128,7 @@
     <div id="topbar"><button id="pauseBtn" class="glass" type="button">❚❚</button><span id="timer">0:00</span><span id="scoreTxt"></span></div>
     <div id="hpbox"><span id="hpnum">100</span><div id="hpbar"><div id="hpfill"></div></div></div>
     <button id="fireBtn" type="button" aria-label="ירי"></button>
-    <div id="rightbox"><div id="ammoBars"></div><button id="reloadBtn" class="glass" type="button" aria-label="טעינה">↻</button></div>
+    <div id="rightbox"><div id="ammoTxt"></div><div id="ammoBars"></div><button id="swapBtn" class="glass" type="button" aria-label="החלפת נשק">⇄</button><button id="reloadBtn" class="glass" type="button" aria-label="טעינה">↻</button></div>
     <div id="roster" class="glass"></div>
     <div id="msg"></div>
     <div id="dead" hidden>נפסלת<br>ממתינים לסיום הסיבוב…</div>
@@ -136,6 +140,13 @@
     <h1>יריות AR</h1>
     <p>המצלמה היא העיניים שלכם. מכוונים על שחקן אחר, יורים, ומי שנגמרים לו החיים — בחוץ.</p>
     <input id="nameIn" maxlength="12" placeholder="השם שלך" autocomplete="off">
+    <div class="row"><span>רובה ראשי:</span>
+      <select id="wpnSel">
+        <option value="rifle">רובה סער</option>
+        <option value="scar">SCAR</option>
+      </select>
+    </div>
+    <p style="font-size:13px">לכל שחקן שני נשקים: הרובה שבחרתם ואקדח. לכל נשק 100 כדורים, ומחליפים ביניהם תוך כדי משחק.</p>
     <div class="row">
       <button id="hostBtn" class="big" type="button">פתיחת חדר</button>
       <button id="soloBtn" class="big alt" type="button">אימון לבד</button>
@@ -209,18 +220,45 @@ const MODES = {
   'ffa3': { n: 3, label: '3 שחקנים — כולם על כולם' },
   'ffa4': { n: 4, label: '4 שחקנים — כולם על כולם' }
 };
-const DMG = 20, MAG = 12, ROUND = 180, SOLO_TIME = 60, FIRE_GAP = 220, RELOAD_MS = 1900, PREFIX = 'ar-yeriot-room-';
+const ROUND = 180, SOLO_TIME = 60, PREFIX = 'ar-yeriot-room-';
+// לכל נשק 100 כדורים בסך הכול, מחולקים למחסניות. gap = זמן מינימלי בין יריות (מילישניות), auto = ירי רצוף בלחיצה ארוכה
+const WEAPONS = {
+  rifle:  { name: 'רובה סער', mag: 25, total: 100, gap: 115, auto: true,  dmg: 10 },
+  scar:   { name: 'SCAR',      mag: 20, total: 100, gap: 150, auto: true,  dmg: 13 },
+  pistol: { name: 'אקדח',      mag: 10, total: 100, gap: 240, auto: false, dmg: 20 }
+};
+const SECONDARY = 'pistol';
 
 let me = { id: 'solo', name: 'שחקן' };
 let role = 'solo';            // solo | host | client
 let peer = null, conns = new Map(), hostConn = null;
 let G = null;                 // מצב המשחק (מהמארח)
 let hostTick = 0, soloTick = 0, lastPhase = '';
-let ammo = MAG, reloading = false, lastShot = 0, paused = false;
+let reloading = false, lastShot = 0, paused = false, busyUntil = 0, autoTimer = 0;
+let primary = 'rifle', cur = 'rifle', inv = {};       // הנשק הראשי שנבחר, הנשק שביד, ומלאי התחמושת
+try { const sv = localStorage.getItem('arPrimary'); if (sv === 'rifle' || sv === 'scar') primary = sv; } catch (e) {}
+function resetInventory() {
+  inv = {}; for (const id of [primary, SECONDARY]) inv[id] = { mag: WEAPONS[id].mag, reserve: WEAPONS[id].total - WEAPONS[id].mag };
+  cur = primary; reloading = false; busyUntil = 0; stopAuto();      // ברירת המחדל: מתחילים עם הרובה
+}
+const stopAuto = () => { clearInterval(autoTimer); autoTimer = 0; };
 let detector = null, actx = null, camReady = false, msgTimer = 0, aimTimer = 0;
-let gun3d = null;             // האקדח התלת־ממדי (נטען בנפרד; המשחק עובד גם אם הטעינה נכשלת)
-import('./gun3d.js').then(m => { gun3d = m.initGun($('gun3d')); if (G && G.phase === 'play') gun3d.start(); })
-  .catch(e => { console.warn('gun3d', e); });
+let gun3d = null;             // תצוגת הנשק בתלת־ממד (נטענת בנפרד; המשחק עובד גם אם הטעינה נכשלת)
+const gunReady = (async () => {
+  try {
+    const m = await import('./viewmodel.js');
+    gun3d = await m.initViewmodel($('gun3d'), [primary, SECONDARY]);
+  } catch (e) {
+    console.warn('viewmodel נכשל, עוברים לאקדח הפשוט', e);
+    try {      // גיבוי: האקדח והידיים הפשוטים שנבנו בקוד
+      const m = await import('./gun3d.js'), g = m.initGun($('gun3d'));
+      gun3d = { kind: 'basic', has: () => true, load: async () => true, setWeapon: () => { g.reset(); return true; }, reset: () => g.reset(),
+        reloadSeconds: () => m.RELOAD_SECONDS, takeSeconds: () => 0.2, start: () => g.start(), stop: () => g.stop(), resize: () => g.resize(),
+        fire: () => g.fire(false), reload: d => g.reload(d) };
+    } catch (e2) { console.warn('gun3d', e2); }
+  }
+  if (gun3d && G && G.phase === 'play') { gun3d.resize(); gun3d.setWeapon(cur); gun3d.start(); }
+})();
 
 /* ================= מצלמה, חיישנים, צליל ================= */
 let ori = null;
@@ -388,9 +426,9 @@ function hostMsg(id, m) {
   } else if (m.t === 'color') {
     const p = G.players.find(p => p.id === id);
     if (p && G.phase === 'lobby' && COLORS.some(c => c.id === m.color) && !G.players.some(q => q.id !== id && q.color === m.color)) { p.color = m.color; hostBroadcast(); }
-  } else if (m.t === 'hit') resolveHit(id, m.target);
+  } else if (m.t === 'hit') resolveHit(id, m.target, m.w);
 }
-function resolveHit(sid, target) {
+function resolveHit(sid, target, weapon) {
   if (!G || G.phase !== 'play') return;
   const s = G.players.find(p => p.id === sid);
   if (!s || s.hp <= 0) return;
@@ -400,7 +438,7 @@ function resolveHit(sid, target) {
     if (foes.length === 1) t = foes[0];
   } else t = G.players.find(p => p.color === target);
   if (!t || t.hp <= 0 || teamOf(t, G.mode) === teamOf(s, G.mode)) return;
-  t.hp = Math.max(0, t.hp - DMG);
+  t.hp = Math.max(0, t.hp - (WEAPONS[weapon] ? WEAPONS[weapon].dmg : 10));
   if (t.hp === 0) s.kills++;
   hostEmit({ t: 'ev', from: s.id, to: t.id, dead: t.hp === 0 });
   checkWin(); hostBroadcast();
@@ -479,7 +517,7 @@ function backToMenu(text) {
   try { if (peer) peer.destroy(); } catch (e) {}
   peer = null; hostConn = null; conns.clear(); G = null; role = 'solo'; lastPhase = '';
   clearInterval(hostTick); clearInterval(soloTick);
-  if (gun3d) gun3d.stop();
+  stopAuto(); if (gun3d) gun3d.stop();
   $('hud').hidden = true; clearTargets(); show('menu'); $('err').textContent = text || '';
 }
 
@@ -492,8 +530,8 @@ function applyState(s) {
   G = s;
   if (G.phase !== lastPhase) {
     if (G.phase === 'lobby') { $('hud').hidden = true; show('lobby'); if (gun3d) gun3d.stop(); }
-    if (G.phase === 'play') { ammo = MAG; reloading = false; paused = false; $('hud').hidden = false; show(null); if (gun3d) { gun3d.reset(); gun3d.resize(); gun3d.start(); } if (role === 'solo') spawnTargets(); }
-    if (G.phase === 'over') { if (gun3d) gun3d.stop(); $('hud').hidden = true; clearTargets(); renderOver(); show('over'); tone(660, 0, .15, 'sine', .4); tone(880, .16, .25, 'sine', .4); }
+    if (G.phase === 'play') { resetInventory(); paused = false; $('hud').hidden = false; show(null); if (gun3d) { gun3d.resize(); gun3d.setWeapon(gun3d.has(cur) ? cur : SECONDARY); gun3d.start(); } if (role === 'solo') spawnTargets(); }
+    if (G.phase === 'over') { stopAuto(); if (gun3d) gun3d.stop(); $('hud').hidden = true; clearTargets(); renderOver(); show('over'); tone(660, 0, .15, 'sine', .4); tone(880, .16, .25, 'sine', .4); }
     lastPhase = G.phase;
   }
   if (G.phase === 'lobby') renderLobby();
@@ -534,8 +572,10 @@ function renderHud() {
   $('hpbox').hidden = role === 'solo';
   $('dead').hidden = !(role !== 'solo' && my.hp <= 0);
   let bars = '';
-  for (let i = 0; i < MAG; i++) bars += `<b class="${i < ammo ? '' : 'off'}"></b>`;
+  const W = WEAPONS[cur], a = inv[cur] || { mag: 0, reserve: 0 };
+  for (let i = 0; i < W.mag; i++) bars += `<b class="${i < a.mag ? '' : 'off'}"></b>`;
   $('ammoBars').innerHTML = bars;
+  $('ammoTxt').innerHTML = `<span dir="ltr">${a.mag} / ${a.reserve}</span><small>${W.name}</small>`;
   const ro = $('roster'); ro.hidden = role === 'solo';
   if (role !== 'solo') ro.innerHTML = G.players.map(p =>
     `<div class="${p.hp <= 0 ? 'out' : ''}"><span class="dot" style="background:${colorOf(p.color).css}"></span>${esc(p.name)}<span class="mini"><i style="width:${p.hp}%"></i></span></div>`).join('');
@@ -573,28 +613,55 @@ function handleEvent(ev) {
 
 /* ================= ירי וטעינה ================= */
 function shoot() {
-  if (!G || G.phase !== 'play' || paused || reloading) return;
-  const my = myPlayer(); if (role !== 'solo' && (!my || my.hp <= 0)) return;
-  const now = performance.now(); if (now - lastShot < FIRE_GAP) return; lastShot = now;
-  if (ammo <= 0) { tone(900, 0, .04); say('מחסנית ריקה'); return; }
-  ammo--;
-  shotSound(); if (navigator.vibrate) navigator.vibrate(30);
-  if (gun3d) gun3d.fire(ammo === 0);
+  if (!G || G.phase !== 'play' || paused || reloading) return false;
+  const my = myPlayer(); if (role !== 'solo' && (!my || my.hp <= 0)) return false;
+  const W = WEAPONS[cur], a = inv[cur], now = performance.now();
+  if (now < busyUntil || now - lastShot < W.gap - 8) return true;
+  lastShot = now;
+  if (a.mag <= 0) { tone(900, 0, .04); say(a.reserve > 0 ? 'מחסנית ריקה — טעינה' : 'נגמרה התחמושת — החליפו נשק'); return false; }
+  a.mag--;
+  shotSound(); if (navigator.vibrate) navigator.vibrate(25);
+  if (gun3d) gun3d.fire();
   for (const id of ['screenflash', 'tracer']) $(id).classList.add('on');
-  setTimeout(() => { for (const id of ['screenflash', 'tracer']) $(id).classList.remove('on'); }, 60);
+  setTimeout(() => { for (const id of ['screenflash', 'tracer']) $(id).classList.remove('on'); }, 50);
   if (role === 'solo') soloShot();
   else {
     const t = aimTarget();
-    if (t) { if (role === 'host') resolveHit('host', t); else if (hostConn) hostConn.send({ t: 'hit', target: t }); }
+    if (t) { if (role === 'host') resolveHit('host', t, cur); else if (hostConn) hostConn.send({ t: 'hit', target: t, w: cur }); }
   }
   renderHud();
+  return true;
+}
+// לחיצה על כפתור הירי: ירייה אחת, ובנשק אוטומטי — ירי רצוף כל עוד האצבע על הכפתור
+function fireDown() {
+  stopAuto();
+  if (shoot() && WEAPONS[cur].auto) autoTimer = setInterval(() => { if (!shoot()) stopAuto(); }, WEAPONS[cur].gap);
 }
 function reload() {
-  if (!G || G.phase !== 'play' || paused || reloading || ammo === MAG) return;
-  reloading = true;
+  if (!G || G.phase !== 'play' || paused || reloading || performance.now() < busyUntil) return;
+  const W = WEAPONS[cur], a = inv[cur], id = cur;
+  if (a.mag === W.mag) return;
+  if (a.reserve <= 0) { say('אין עוד מחסניות לנשק הזה'); return; }
+  reloading = true; stopAuto();
+  const ms = (gun3d ? gun3d.reloadSeconds(id) : 2) * 1000;
   if (gun3d) gun3d.reload();
-  tone(420, 0.28, 0.05); tone(650, 1.24, 0.06); tone(300, 1.26, 0.08, 'sine', 0.4); tone(900, 1.52, 0.04); tone(200, 1.53, 0.07, 'sine', 0.4);
-  setTimeout(() => { ammo = MAG; reloading = false; if (G && G.phase === 'play') renderHud(); }, RELOAD_MS);
+  tone(420, ms * 0.2 / 1000, 0.05); tone(650, ms * 0.62 / 1000, 0.06); tone(300, ms * 0.63 / 1000, 0.08, 'sine', 0.4); tone(900, ms * 0.85 / 1000, 0.04);
+  setTimeout(() => {
+    if (!reloading || cur !== id) return;      // הוחלף נשק או נגמר המשחק באמצע
+    const n = Math.min(W.mag - a.mag, a.reserve); a.mag += n; a.reserve -= n;
+    reloading = false; if (G && G.phase === 'play') renderHud();
+  }, ms);
+}
+function switchWeapon() {
+  if (!G || G.phase !== 'play' || paused) return;
+  const next = cur === primary ? SECONDARY : primary;
+  if (gun3d && !gun3d.has(next)) { say('הנשק עדיין נטען…'); return; }
+  stopAuto(); reloading = false;               // החלפה באמצע טעינה מבטלת אותה
+  cur = next;
+  if (gun3d) gun3d.setWeapon(cur);
+  busyUntil = performance.now() + (gun3d ? gun3d.takeSeconds(cur) : 0.3) * 1000;
+  tone(500, 0, 0.04); tone(760, 0.08, 0.04);
+  renderHud();
 }
 
 /* ================= אימון לבד: מטרות וירטואליות של 500 ================= */
@@ -707,12 +774,21 @@ $('againBtn').addEventListener('click', () => {
   else if (role === 'host') { G.phase = 'lobby'; G.players.forEach(p => { p.hp = 100; p.kills = 0; }); hostBroadcast(); }
 });
 $('pauseBtn').addEventListener('click', () => {
-  paused = true;
+  paused = true; stopAuto();
   $('pauseNote').textContent = role === 'solo' ? '' : 'שימו לב: המשחק ממשיך אצל שאר השחקנים.';
   show('pause');
 });
 $('resumeBtn').addEventListener('click', () => { paused = false; show(null); });
-$('fireBtn').addEventListener('pointerdown', e => { e.preventDefault(); shoot(); });
+$('fireBtn').addEventListener('pointerdown', e => { e.preventDefault(); try { $('fireBtn').setPointerCapture(e.pointerId); } catch (x) {} fireDown(); });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) $('fireBtn').addEventListener(ev, stopAuto);
+$('swapBtn').addEventListener('pointerdown', e => { e.preventDefault(); switchWeapon(); });
+$('wpnSel').value = primary;
+$('wpnSel').addEventListener('change', async e => {
+  primary = e.target.value === 'scar' ? 'scar' : 'rifle';
+  try { localStorage.setItem('arPrimary', primary); } catch (x) {}
+  await gunReady;      // טעינת המודל של הרובה שנבחר ברקע
+  if (gun3d && !gun3d.has(primary)) { await gun3d.load(primary); if (G && G.phase === 'play' && cur === primary && gun3d.has(cur)) gun3d.setWeapon(cur); }
+});
 $('reloadBtn').addEventListener('pointerdown', e => { e.preventDefault(); reload(); });
 document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (!document.hidden && camReady) cam.play().catch(() => {}); });

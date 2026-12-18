@@ -1,0 +1,259 @@
+// נשקים במבט גוף ראשון מתוך מודלי GLB מונפשים, עם ידיים שנבנות בקוד (hands.js).
+// מודלי הנשקים והאנימציות: JUST (teenjust500), רישיון CC-BY-4.0 — פרטים ב-README.md
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { buildArms, makeArmMaterials } from './hands.js';
+
+// הגדרות לכל נשק: קובץ, מהירויות ניגון, וזווית מבט
+export const WEAPON_DEFS = {
+  rifle: { url: new URL('./assets/rifle.glb', import.meta.url).href, speed: { shoot: 1.8, reload: 2.25, take: 1.5 }, pitch: 0.16, fov: [50, 72] },
+  scar: { url: new URL('./assets/scar.glb', import.meta.url).href, speed: { shoot: 1.6, reload: 1.75, take: 1.3 }, pitch: 0.16, fov: [50, 72],
+    idleFrom: 'shoot', cam: { pos: [0.06, 1.58, -0.12], look: [-0.02, 1.42, 0.9] }, rigid: { scale: -0.125, offset: [0, 0, 0] } },
+  pistol: { url: new URL('./assets/pistol.glb', import.meta.url).href, speed: { shoot: 1.3, reload: 1.6, take: 1.0 }, pitch: 0.3, fov: [52, 74],
+    // בקובץ האקדח חלקי הנשק יושבים במקום שגוי (פגם בהמרה) — ממקמים אותם מחדש ומצמידים כל חלק לעצם שלו
+    rigid: { scale: 0.0568, offset: [1.8, 0, 0] } }
+};
+
+function flashTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'); g.translate(64, 64);
+  const rg = g.createRadialGradient(0, 0, 0, 0, 0, 64);
+  rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.25, 'rgba(255,225,130,.95)');
+  rg.addColorStop(0.55, 'rgba(255,140,20,.55)'); rg.addColorStop(1, 'rgba(255,100,0,0)');
+  g.fillStyle = rg; g.beginPath();
+  for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2, r = i % 2 ? 26 : 64; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+  g.closePath(); g.fill();
+  return new THREE.CanvasTexture(c);
+}
+// מיפוי שמות הקליפים בצורה עמידה לקידומות ולאותיות ("Armature|Take" -> take)
+function mapClips(animations) {
+  const out = {};
+  for (const clip of animations) {
+    const n = clip.name.toLowerCase();
+    for (const key of ['take', 'idle', 'shoot', 'reload', 'hide']) if (n.includes(key) && !out[key]) out[key] = clip;
+    if (!out.shoot && (n.includes('fire') || n.includes('shot'))) out.shoot = clip;
+    if (!out.take && (n.includes('draw') || n.includes('equip'))) out.take = clip;
+  }
+  return out;
+}
+function endPose(clip) {
+  const pose = new Map();
+  for (const t of clip.tracks) { const s = t.getValueSize(); pose.set(t.name, { values: Array.from(t.values.slice(t.values.length - s)), Type: t.constructor }); }
+  return pose;
+}
+// משלים ערוצים חסרים מתנוחת הבסיס, כדי שכל קליפ יתנגן לבדו בלי שעצמות יקפצו לתנוחת מנוחה
+function completeClip(clip, pose, name) {
+  const have = new Set(clip.tracks.map(t => t.name)), tracks = clip.tracks.slice();
+  pose.forEach((p, trackName) => { if (!have.has(trackName)) tracks.push(new p.Type(trackName, [0], p.values)); });
+  return new THREE.AnimationClip(name, clip.duration, tracks);
+}
+function poseClip(pose, name) {
+  const tracks = []; pose.forEach((p, trackName) => tracks.push(new p.Type(trackName, [0, 1], p.values.concat(p.values))));
+  return new THREE.AnimationClip(name, 1, tracks);
+}
+function dominantBone(mesh) {
+  const sk = mesh.geometry.attributes.skinIndex, sw = mesh.geometry.attributes.skinWeight, cnt = {};
+  for (let i = 0; i < sk.count; i += 3) {
+    const idx = [sk.getX(i), sk.getY(i), sk.getZ(i), sk.getW(i)], w = [sw.getX(i), sw.getY(i), sw.getZ(i), sw.getW(i)];
+    for (let k = 0; k < 4; k++) if (w[k] > 0.5) cnt[idx[k]] = (cnt[idx[k]] || 0) + 1;
+  }
+  const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0];
+  return best ? mesh.skeleton.bones[+best[0]] : null;
+}
+
+export async function initViewmodel(canvas, ids) {
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: 'high-performance' });
+  renderer.setClearColor(0x000000, 0);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.2;
+  const scene = new THREE.Scene();
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;   // תאורת סביבה אחת וזולה, בלי צללים
+  pmrem.dispose();
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 5000);
+  scene.add(camera);
+  const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(-0.5, 1.2, 0.8); camera.add(key); camera.add(key.target); key.target.position.set(0, 0, -1);
+  camera.add(new THREE.HemisphereLight(0xffffff, 0x50505a, 0.7));
+  const armMats = makeArmMaterials(), flashMap = flashTexture(), loader = new GLTFLoader();
+  const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _t = new THREE.Vector3();
+
+  const W = {};      // נשקים טעונים
+  let active = null, onReloadDone = null, clock = 0, flashUntil = 0;
+
+  async function load(id) {
+    const def = WEAPON_DEFS[id]; if (!def) throw new Error('unknown weapon ' + id);
+    const gltf = await loader.loadAsync(def.url);
+    const clips = mapClips(gltf.animations);
+    console.log(`[viewmodel] ${id}:`, gltf.animations.map(c => `${c.name} (${c.duration.toFixed(2)}s)`).join(', '),
+      '→', JSON.stringify(Object.fromEntries(Object.entries(clips).map(([k, c]) => [k, c.name]))));
+    if (!clips.shoot || !clips.reload) throw new Error('missing shoot/reload clips in ' + id);
+    const model = gltf.scene; model.visible = false; scene.add(model); model.updateMatrixWorld(true);
+
+    let gunMeshes = [];
+    model.traverse(o => { if (o.isMesh) { o.frustumCulled = false; if (o.material) o.material.envMapIntensity = 1.1; gunMeshes.push(o); } });
+    if (def.rigid) {      // אקדח: מיקום מחדש של חלקי הנשק והצמדה קשיחה לעצמות
+      const fixed = [], boxes = gunMeshes.map(m => new THREE.Box3().setFromBufferAttribute(m.geometry.attributes.position));
+      const frame = boxes.slice().sort((a, b) => b.getSize(new THREE.Vector3()).length() - a.getSize(new THREE.Vector3()).length())[0];
+      const frameX = (frame.min.x + frame.max.x) / 2;
+      gunMeshes.forEach((m, i) => {
+        const bone = dominantBone(m); if (!bone) return;
+        const geo = m.geometry.clone(); geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
+        const cx = (boxes[i].min.x + boxes[i].max.x) / 2;
+        if (Math.abs(cx - frameX) > 10) { geo.translate(-cx, 0, 0); geo.scale(0.8, 1, 1); geo.translate(frameX, 0, 0); }   // המחליק: יישור לרוחב הגוף
+        geo.scale(def.rigid.scale, def.rigid.scale, def.rigid.scale); geo.translate(...def.rigid.offset);
+        if (def.rigid.scale < 0 && geo.index) { const ix = geo.index.array; for (let k = 0; k < ix.length; k += 3) { const t = ix[k]; ix[k] = ix[k + 2]; ix[k + 2] = t; } }   // שיקוף: היפוך כיוון המשולשים
+        const mesh = new THREE.Mesh(geo, m.material); mesh.frustumCulled = false;
+        scene.add(mesh); mesh.updateMatrixWorld(true); bone.attach(mesh); m.parent.remove(m); fixed.push(mesh);
+      });
+      gunMeshes = fixed;
+    }
+    buildArms(model, armMats);
+
+    const mixer = new THREE.AnimationMixer(model);
+    // תנוחת המנוחה: סוף השליפה, או (כשהוגדר) סוף הירי — במודל שקליפ ה-Idle שלו מוריד את היד מהנשק
+    const base = endPose(def.idleFrom ? clips[def.idleFrom] : (clips.take || clips.idle || clips.shoot));
+    const A = {
+      idle: mixer.clipAction(clips.idle && !def.idleFrom ? completeClip(clips.idle, base, 'idle') : poseClip(base, 'idle')),
+      shoot: mixer.clipAction(completeClip(clips.shoot, base, 'shoot')),
+      reload: mixer.clipAction(completeClip(clips.reload, base, 'reload'))
+    };
+    if (clips.take) A.take = mixer.clipAction(clips.take);
+    for (const k of ['shoot', 'reload', 'take']) if (A[k]) { A[k].setLoop(THREE.LoopOnce, 1); A[k].clampWhenFinished = true; A[k].timeScale = def.speed[k] || 1; }
+    const w = { id, def, model, mixer, A, clips, gunMeshes, current: null, muzzleReady: false, flashSize: 1, depth: 10,
+      camNode: model.getObjectByName('Camera'), camTarget: model.getObjectByName('camera_target_02'),
+      flash: new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: flashMap, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false })),
+      light: new THREE.PointLight(0xffb060, 0, 0), flashHost: null };
+    w.flash.visible = false; w.flash.renderOrder = 10; w.flash.frustumCulled = false;
+    mixer.addEventListener('finished', e => {
+      if (e.action !== w.current) return;
+      const wasReload = e.action === A.reload;
+      play(w, 'idle', 0.12);
+      if (wasReload && w === active) { const cb = onReloadDone; onReloadDone = null; if (cb) cb(); }
+    });
+    W[id] = w; return w;
+  }
+  function play(w, name, fade = 0) {
+    const next = w.A[name]; if (!next) return;
+    next.reset(); next.setEffectiveWeight(1); next.play();
+    if (w.current && w.current !== next) { if (fade > 0) w.current.crossFadeTo(next, fade, false); else w.current.stop(); }
+    w.current = next;
+  }
+  // מצלמת המשחק יושבת על צומת המצלמה של המודל ומביטה אל עצם המטרה שלו; במודל בלי מצלמה — לפי הגדרה ידנית
+  function syncCamera(w) {
+    w.model.updateMatrixWorld(true);
+    if (w.camNode && w.camTarget) {
+      w.camNode.getWorldPosition(camera.position); w.camTarget.getWorldPosition(_t);
+      _t.y -= _t.distanceTo(camera.position) * w.def.pitch; camera.up.set(0, 1, 0); camera.lookAt(_t);
+    } else if (w.def.cam) {
+      camera.position.fromArray(w.def.cam.pos); camera.up.set(0, 1, 0); camera.lookAt(_t.fromArray(w.def.cam.look));
+    }
+    camera.updateMatrixWorld(true);
+  }
+  // הלוע = הנקודה בנשק הרחוקה ביותר מהמצלמה; אליה מוצמדים ההבזק והאור
+  function locateMuzzle(w) {
+    if (!w.gunMeshes.length) return;
+    syncCamera(w);
+    const v = new THREE.Vector3(), inv = new THREE.Matrix4().copy(camera.matrixWorld).invert(), pts = [];
+    let hostMesh = null, far = Infinity;
+    for (const m of w.gunMeshes) {
+      const pos = m.geometry.attributes.position;
+      if (m.isSkinnedMesh) m.skeleton.update();
+      for (let i = 0; i < pos.count; i += 2) {
+        if (m.isSkinnedMesh) m.getVertexPosition(i, v); else v.fromBufferAttribute(pos, i);
+        v.applyMatrix4(m.matrixWorld); const wpos = v.clone(); v.applyMatrix4(inv);
+        pts.push({ z: v.z, w: wpos }); if (v.z < far) { far = v.z; hostMesh = m; }
+      }
+    }
+    pts.sort((a, b) => a.z - b.z);
+    const tip = pts.slice(0, Math.max(6, Math.floor(pts.length * 0.008))), c = new THREE.Vector3();
+    tip.forEach(p => c.add(p.w)); c.multiplyScalar(1 / tip.length);
+    const depth = Math.abs(pts[0].z);
+    w.flashSize = depth * 0.3;
+    w.flashHost = hostMesh.isSkinnedMesh ? (dominantBone(hostMesh) || w.model) : hostMesh.parent;
+    scene.add(w.flash); w.flash.position.copy(c); w.flash.updateMatrixWorld(true); w.flashHost.attach(w.flash);
+    scene.add(w.light); w.light.position.copy(c); w.light.updateMatrixWorld(true); w.flashHost.attach(w.light); w.light.distance = depth * 3; w.light.decay = 0;
+    w.depth = depth; w.muzzleReady = true;
+    camera.near = Math.max(0.01, depth * 0.01); camera.far = depth * 40; camera.updateProjectionMatrix();   // שה-near לא יחתוך את הידיים
+  }
+
+  function resize() {
+    const Wd = canvas.clientWidth || innerWidth, H = canvas.clientHeight || innerHeight;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(Wd, H, false);
+    camera.aspect = Wd / H;
+    const f = active ? active.def.fov : [50, 72];
+    camera.fov = Wd >= H ? f[0] : f[1];      // במסך לאורך צריך שדה ראייה אנכי רחב יותר כדי שהידיים לא ייחתכו
+    if (active && active.muzzleReady) { camera.near = Math.max(0.01, active.depth * 0.01); camera.far = active.depth * 40; }
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+
+  let running = false, lastTs = 0;
+  function draw(dt) {
+    const w = active; if (!w) { renderer.clear(); return; }
+    w.mixer.update(dt); syncCamera(w);
+    if (!w.muzzleReady && w.current === w.A.idle) locateMuzzle(w);
+    const on = w.muzzleReady && clock < flashUntil;
+    w.flash.visible = on; w.light.intensity = on ? 4 : 0;
+    if (on) {
+      w.flash.quaternion.copy(w.flashHost.getWorldQuaternion(_q).invert().multiply(camera.quaternion));   // תמיד פונה למצלמה
+      w.flash.scale.setScalar(w.flashSize * (0.8 + Math.random() * 0.5) / (w.flashHost.getWorldScale(_s).x || 1));
+      w.flash.rotateZ(Math.random() * 6.28);
+    }
+    renderer.render(scene, camera);
+  }
+  function frame(ts) {
+    if (!running) return;
+    const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0); lastTs = ts; clock += dt;
+    draw(dt); requestAnimationFrame(frame);
+  }
+  function setWeapon(id) {
+    const w = W[id]; if (!w) return false;
+    for (const k in W) W[k].model.visible = false;
+    if (active) { active.flash.visible = false; active.light.intensity = 0; }
+    active = w; w.model.visible = true; onReloadDone = null; flashUntil = 0;
+    w.mixer.stopAllAction(); w.current = null; play(w, w.A.take ? 'take' : 'idle');     // שליפה ואז מנוחה
+    resize(); return true;
+  }
+
+  const failed = [];
+  for (const id of ids) { try { await load(id); } catch (e) { console.warn('[viewmodel] טעינת ' + id + ' נכשלה', e); failed.push(id); } }
+  if (!Object.keys(W).length) throw new Error('no weapon models loaded');
+  resize();
+
+  return {
+    kind: 'glb', failed,
+    has: id => !!W[id],
+    load: async id => { if (W[id]) return true; try { await load(id); return true; } catch (e) { console.warn(e); return false; } },
+    reloadSeconds: id => W[id] ? W[id].clips.reload.duration / (W[id].def.speed.reload || 1) : 2,
+    takeSeconds: id => W[id] && W[id].clips.take ? W[id].clips.take.duration / (W[id].def.speed.take || 1) : 0.3,
+    setWeapon,
+    start() { if (!running) { running = true; lastTs = performance.now(); requestAnimationFrame(frame); } },
+    stop() { running = false; },
+    reset(id) { setWeapon(id || (active && active.id) || Object.keys(W)[0]); },
+    fire() { if (active) { play(active, 'shoot'); flashUntil = clock + 0.05; } },     // ירי מהיר קוטע את הירייה הקודמת
+    reload(done) { if (active) { onReloadDone = done || null; play(active, 'reload', 0.05); } },
+    resize,
+    // לבדיקות: ציור קליפ בזמן נתון
+    debug(o) {
+      const w = W[o.weapon]; if (!w) return { error: 'no weapon' };
+      if (o.pitch != null) w.def.pitch = o.pitch;
+      if (o.cam) w.def.cam = o.cam;
+      if (o.fov) w.def.fov = [o.fov, o.fov];
+      setWeapon(o.weapon); w.mixer.stopAllAction(); w.current = null;
+      // קודם תנוחת מנוחה כדי לאתר את הלוע, ואז הקליפ המבוקש
+      play(w, 'idle'); w.mixer.update(0); if (!w.muzzleReady) locateMuzzle(w);
+      play(w, o.clip || 'idle'); w.mixer.update(0); w.current.time = o.t || 0; w.mixer.update(0);
+      flashUntil = o.flash ? clock + 1 : 0; draw(0);
+      const bb = new THREE.Box3(), gb = new THREE.Box3(), v = new THREE.Vector3();
+      w.model.traverse(b => { if (b.isBone && /^hand/i.test(b.name) && !/ik/i.test(b.name)) bb.expandByPoint(b.getWorldPosition(v)); });
+      for (const m of w.gunMeshes) { const pos = m.geometry.attributes.position; if (m.isSkinnedMesh) m.skeleton.update(); for (let i = 0; i < pos.count; i += 9) { if (m.isSkinnedMesh) m.getVertexPosition(i, v); else v.fromBufferAttribute(pos, i); gb.expandByPoint(v.applyMatrix4(m.matrixWorld)); } }
+      const r = a => a.toArray().map(x => +x.toFixed(2)).join(',');
+      const bonesDbg = {}; w.model.traverse(b => { if (b.isBone && /^(hand|forearm|lowerarm|index)/i.test(b.name) && !/ik|end/i.test(b.name)) bonesDbg[b.name] = r(b.getWorldPosition(v)); });
+      if (o.bones) return bonesDbg;
+      return { cam: r(camera.position), hands: r(bb.min) + ' .. ' + r(bb.max), gun: r(gb.min) + ' .. ' + r(gb.max), depth: +w.depth.toFixed(2) };
+    }
+  };
+}
