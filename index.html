@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="יריות AR">
+<meta name="theme-color" content="#0d0f12">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>יריות AR</title>
 <style>
   :root { --hud: rgba(0,0,0,.5); --accent: #ffd23f; --hit: #ff3b30; --ok: #30d158; }
@@ -158,6 +165,8 @@
       <button id="joinBtn" class="big alt" type="button">הצטרפות</button>
     </div>
     <div id="err"></div>
+    <button id="installBtn" class="big alt" type="button" style="font-size:15px;padding:9px 16px" hidden>התקנה כאפליקציה</button>
+    <p id="installHint" style="font-size:12px" hidden></p>
   </div>
 
   <!-- לובי -->
@@ -841,6 +850,21 @@ $('reloadBtn').addEventListener('pointerdown', e => { e.preventDefault(); reload
 document.addEventListener('gesturestart', e => e.preventDefault());
 document.addEventListener('visibilitychange', () => { if (!document.hidden && camReady) cam.play().catch(() => {}); });
 aimTimer = setInterval(aimLoop, 200);
+// אפליקציית ווב: רישום ה-service worker, ורמז התקנה כשהמשחק פתוח בדפדפן רגיל
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+const standalone = (window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches)) || navigator.standalone === true;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+if (!standalone) {
+  $('installHint').hidden = false;
+  $('installHint').textContent = isIOS
+    ? 'להתקנה באייפון: ב-Safari לוחצים על כפתור השיתוף ואז "הוסף למסך הבית".'
+    : 'להתקנה באנדרואיד: בתפריט של Chrome (שלוש הנקודות) בוחרים "התקנת האפליקציה" או "הוספה למסך הבית".';
+}
+// באנדרואיד הדפדפן מאפשר להציע התקנה בלחיצת כפתור
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (!standalone) $('installBtn').hidden = false; });
+$('installBtn').addEventListener('click', async () => { if (!installEvt) return; installEvt.prompt(); try { await installEvt.userChoice; } catch (x) {} installEvt = null; $('installBtn').hidden = true; });
+window.addEventListener('appinstalled', () => { $('installBtn').hidden = true; $('installHint').hidden = true; });
 </script>
 </body>
 </html>
