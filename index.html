@@ -144,8 +144,8 @@
     <input id="nameIn" maxlength="12" placeholder="השם שלך" autocomplete="off">
     <div class="row"><span>רובה ראשי:</span>
       <select id="wpnSel">
-        <option value="rifle">רובה סער</option>
-        <option value="scar">SCAR</option>
+        <option value="carbine">קרבין (כוונת אופטית)</option>
+        <option value="ak">AK-74</option>
       </select>
     </div>
     <p style="font-size:13px">לכל שחקן שני נשקים: הרובה שבחרתם ואקדח. לכל נשק 100 כדורים, ומחליפים ביניהם תוך כדי משחק.</p>
@@ -225,8 +225,8 @@ const MODES = {
 const ROUND = 180, SOLO_TIME = 60, PREFIX = 'ar-yeriot-room-';
 // לכל נשק 100 כדורים בסך הכול, מחולקים למחסניות. gap = זמן מינימלי בין יריות (מילישניות), auto = ירי רצוף בלחיצה ארוכה
 const WEAPONS = {
-  rifle:  { name: 'רובה סער', mag: 25, total: 100, gap: 115, auto: true,  dmg: 10 },
-  scar:   { name: 'SCAR',      mag: 20, total: 100, gap: 150, auto: true,  dmg: 13 },
+  carbine: { name: 'קרבין', mag: 25, total: 100, gap: 110, auto: true, dmg: 10 },
+  ak:      { name: 'AK-74', mag: 20, total: 100, gap: 150, auto: true, dmg: 13 },
   pistol: { name: 'אקדח',      mag: 10, total: 100, gap: 240, auto: false, dmg: 20 }
 };
 const SECONDARY = 'pistol';
@@ -237,8 +237,8 @@ let peer = null, conns = new Map(), hostConn = null;
 let G = null;                 // מצב המשחק (מהמארח)
 let hostTick = 0, soloTick = 0, lastPhase = '';
 let reloading = false, lastShot = 0, paused = false, busyUntil = 0, autoTimer = 0;
-let primary = 'rifle', cur = 'rifle', inv = {};       // הנשק הראשי שנבחר, הנשק שביד, ומלאי התחמושת
-try { const sv = localStorage.getItem('arPrimary'); if (sv === 'rifle' || sv === 'scar') primary = sv; } catch (e) {}
+let primary = 'carbine', cur = 'carbine', inv = {};       // הנשק הראשי שנבחר, הנשק שביד, ומלאי התחמושת
+try { const sv = localStorage.getItem('arPrimary'); if (sv === 'carbine' || sv === 'ak') primary = sv; } catch (e) {}
 function resetInventory() {
   inv = {}; for (const id of [primary, SECONDARY]) inv[id] = { mag: WEAPONS[id].mag, reserve: WEAPONS[id].total - WEAPONS[id].mag };
   cur = primary; reloading = false; busyUntil = 0; stopAuto();      // ברירת המחדל: מתחילים עם הרובה
@@ -832,7 +832,7 @@ for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) $('fireBt
 $('swapBtn').addEventListener('pointerdown', e => { e.preventDefault(); switchWeapon(); });
 $('wpnSel').value = primary;
 $('wpnSel').addEventListener('change', async e => {
-  primary = e.target.value === 'scar' ? 'scar' : 'rifle';
+  primary = e.target.value === 'ak' ? 'ak' : 'carbine';
   try { localStorage.setItem('arPrimary', primary); } catch (x) {}
   await gunReady;      // טעינת המודל של הרובה שנבחר ברקע
   if (gun3d && !gun3d.has(primary)) { await gun3d.load(primary); if (G && G.phase === 'play' && cur === primary && gun3d.has(cur)) gun3d.setWeapon(cur); }

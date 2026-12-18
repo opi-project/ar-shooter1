@@ -1,18 +1,20 @@
-// נשקים במבט גוף ראשון מתוך מודלי GLB מונפשים, עם ידיים שנבנות בקוד (hands.js).
-// מודלי הנשקים והאנימציות: JUST (teenjust500), רישיון CC-BY-4.0 — פרטים ב-README.md
+// נשקים וידיים במבט גוף ראשון מתוך מודלי GLB מונפשים.
+// המודלים (ידיים, נשקים ואנימציות): DJMaesen / 3DMaesen, רישיון CC-BY-4.0 — פרטים ב-README.md
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { buildArms, makeArmMaterials } from './hands.js';
 
 // הגדרות לכל נשק: קובץ, מהירויות ניגון, וזווית מבט
+// כל המודלים: DJMaesen (3DMaesen) — ידיים, נשקים ואנימציות מקוריים שלו. כל האנימציות ארוזות בקליפ אחד,
+// שמפוצל כאן לפי טווחי פריימים (30 פריימים לשנייה): ירי, החלפת מחסנית ושליפה.
+const asset = name => new URL('./assets/' + name + '.glb', import.meta.url).href;
 export const WEAPON_DEFS = {
-  rifle: { url: new URL('./assets/rifle.glb', import.meta.url).href, speed: { shoot: 1.8, reload: 2.25, take: 1.5 }, pitch: 0.16, fov: [50, 72] },
-  scar: { url: new URL('./assets/scar.glb', import.meta.url).href, speed: { shoot: 1.6, reload: 1.75, take: 1.3 }, pitch: 0.16, fov: [50, 72],
-    idleFrom: 'shoot', cam: { pos: [0.06, 1.58, -0.12], look: [-0.02, 1.42, 0.9] }, rigid: { scale: -0.125, offset: [0, 0, 0] } },
-  pistol: { url: new URL('./assets/pistol.glb', import.meta.url).href, speed: { shoot: 1.3, reload: 1.6, take: 1.0 }, pitch: 0.3, fov: [52, 74], relief: 1.5, hip: [0.22, 0.2, -0.75],
-    // בקובץ האקדח חלקי הנשק יושבים במקום שגוי (פגם בהמרה) — ממקמים אותם מחדש ומצמידים כל חלק לעצם שלו
-    rigid: { scale: 0.0568, offset: [1.8, 0, 0] } }
+  carbine: { url: asset('carbine'), fps: 30, ranges: { shoot: [0, 8], reload: [9, 68], take: [146, 177] },
+    speed: { shoot: 1.3, reload: 1.0, take: 1.4 }, fov: [50, 72], hip: [0.1, 0.07, 0.1], cam: { pos: [0, 0.2, -1], look: [0, 0, 1] } },
+  ak: { url: asset('ak'), fps: 30, ranges: { shoot: [0, 7], reload: [8, 97], take: [164, 198] },
+    speed: { shoot: 1.2, reload: 1.3, take: 1.4 }, fov: [50, 72], cam: { pos: [0, 0.2, -1], look: [0, 0, 1] } },
+  pistol: { url: asset('pistol'), fps: 30, ranges: { shoot: [0, 9], reload: [9, 64], take: [142, 177] },
+    speed: { shoot: 1.2, reload: 1.0, take: 1.4 }, fov: [52, 74], relief: 1.5, hip: [0.22, 0.2, -0.75], cam: { pos: [0, 0.2, -1], look: [0, 0, 1] } }
 };
 
 function flashTexture() {
@@ -76,7 +78,7 @@ export async function initViewmodel(canvas, ids) {
   scene.add(camera);
   const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(-0.5, 1.2, 0.8); camera.add(key); camera.add(key.target); key.target.position.set(0, 0, -1);
   camera.add(new THREE.HemisphereLight(0xffffff, 0x50505a, 0.7));
-  const armMats = makeArmMaterials(), flashMap = flashTexture(), loader = new GLTFLoader();
+  const flashMap = flashTexture(), loader = new GLTFLoader();
   const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _t = new THREE.Vector3();
 
   const W = {};      // נשקים טעונים
@@ -87,7 +89,11 @@ export async function initViewmodel(canvas, ids) {
   async function load(id) {
     const def = WEAPON_DEFS[id]; if (!def) throw new Error('unknown weapon ' + id);
     const gltf = await loader.loadAsync(def.url);
-    const clips = mapClips(gltf.animations);
+    let clips;
+    if (def.ranges) {      // פיצול קליפ אחד ארוך לפי טווחי פריימים
+      const src = gltf.animations[0]; clips = { raw: src };
+      for (const [k, [a, b]] of Object.entries(def.ranges)) clips[k] = THREE.AnimationUtils.subclip(src, k, a, b, def.fps || 30);
+    } else clips = mapClips(gltf.animations);
     console.log(`[viewmodel] ${id}:`, gltf.animations.map(c => `${c.name} (${c.duration.toFixed(2)}s)`).join(', '),
       '→', JSON.stringify(Object.fromEntries(Object.entries(clips).map(([k, c]) => [k, c.name]))));
     if (!clips.shoot || !clips.reload) throw new Error('missing shoot/reload clips in ' + id);
@@ -95,23 +101,8 @@ export async function initViewmodel(canvas, ids) {
 
     let gunMeshes = [];
     model.traverse(o => { if (o.isMesh) { o.frustumCulled = false; if (o.material) o.material.envMapIntensity = 1.1; gunMeshes.push(o); } });
-    if (def.rigid) {      // אקדח: מיקום מחדש של חלקי הנשק והצמדה קשיחה לעצמות
-      const fixed = [], boxes = gunMeshes.map(m => new THREE.Box3().setFromBufferAttribute(m.geometry.attributes.position));
-      const frame = boxes.slice().sort((a, b) => b.getSize(new THREE.Vector3()).length() - a.getSize(new THREE.Vector3()).length())[0];
-      const frameX = (frame.min.x + frame.max.x) / 2;
-      gunMeshes.forEach((m, i) => {
-        const bone = dominantBone(m); if (!bone) return;
-        const geo = m.geometry.clone(); geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
-        const cx = (boxes[i].min.x + boxes[i].max.x) / 2;
-        if (Math.abs(cx - frameX) > 10) { geo.translate(-cx, 0, 0); geo.scale(0.8, 1, 1); geo.translate(frameX, 0, 0); }   // המחליק: יישור לרוחב הגוף
-        geo.scale(def.rigid.scale, def.rigid.scale, def.rigid.scale); geo.translate(...def.rigid.offset);
-        if (def.rigid.scale < 0 && geo.index) { const ix = geo.index.array; for (let k = 0; k < ix.length; k += 3) { const t = ix[k]; ix[k] = ix[k + 2]; ix[k + 2] = t; } }   // שיקוף: היפוך כיוון המשולשים
-        const mesh = new THREE.Mesh(geo, m.material); mesh.frustumCulled = false;
-        scene.add(mesh); mesh.updateMatrixWorld(true); bone.attach(mesh); m.parent.remove(m); fixed.push(mesh);
-      });
-      gunMeshes = fixed;
-    }
-    buildArms(model, armMats);
+    gunMeshes = gunMeshes.filter(m => !m.isSkinnedMesh);      // רשת הידיים אינה חלק מהנשק
+    const lens = gunMeshes.find(m => /lens/i.test(m.name + ' ' + (m.parent ? m.parent.name : '')));
 
     const mixer = new THREE.AnimationMixer(model);
     // תנוחת המנוחה: סוף השליפה, או (כשהוגדר) סוף הירי — במודל שקליפ ה-Idle שלו מוריד את היד מהנשק
@@ -122,8 +113,9 @@ export async function initViewmodel(canvas, ids) {
       reload: mixer.clipAction(completeClip(clips.reload, base, 'reload'))
     };
     if (clips.take) A.take = mixer.clipAction(clips.take);
+    if (clips.raw) A.raw = mixer.clipAction(clips.raw);
     for (const k of ['shoot', 'reload', 'take']) if (A[k]) { A[k].setLoop(THREE.LoopOnce, 1); A[k].clampWhenFinished = true; A[k].timeScale = def.speed[k] || 1; }
-    const w = { id, def, model, mixer, A, clips, gunMeshes, current: null, muzzleReady: false, flashSize: 1, depth: 10,
+    const w = { id, def, model, mixer, A, clips, gunMeshes, lens, current: null, muzzleReady: false, flashSize: 1, depth: 10,
       camNode: model.getObjectByName('Camera'), camTarget: model.getObjectByName('camera_target_02'),
       flash: new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: flashMap, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false })),
       light: new THREE.PointLight(0xffb060, 0, 0), flashHost: null };
@@ -194,7 +186,15 @@ export async function initViewmodel(canvas, ids) {
     let aMin = Infinity, aMax = -Infinity; const ax = P.map(p => { const a = p.clone().sub(mean).dot(axis); aMin = Math.min(aMin, a); aMax = Math.max(aMax, a); return a; });
     const L = aMax - aMin, top = (lo, hi) => { let b = null, bh = -Infinity; P.forEach((p, i) => { const t = (ax[i] - aMin) / L; if (t < lo || t > hi) return; const h = p.clone().sub(mean).dot(gunUp); if (h > bh) { bh = h; b = p; } }); return b; };
     const rear = top(w.def.sight ? w.def.sight[0] : 0.12, w.def.sight ? w.def.sight[1] : 0.5), front = top(w.def.sight ? w.def.sight[2] : 0.62, 1.0);
-    if (rear && front) {
+    if (w.lens) {      // כוונת אופטית: מביטים דרך מרכז העדשה, במקביל לקנה
+      const lc = new THREE.Box3().setFromObject(w.lens).getCenter(new THREE.Vector3()), side = new THREE.Vector3().crossVectors(axis, gunUp).normalize();
+      const upv = new THREE.Vector3().crossVectors(side, axis).normalize(); if (upv.dot(gunUp) < 0) upv.negate();
+      const right = new THREE.Vector3().crossVectors(axis, upv).normalize(), h = w.def.hip || [0.06, 0.065, -0.2];
+      const eye = lc.clone().addScaledVector(axis, -L * (w.def.relief || 0.3));
+      w.ads = { eye, look: lc.clone().addScaledVector(axis, L * 2), up: upv };
+      w.hip = { eye: eye.clone().addScaledVector(upv, L * h[0]).addScaledVector(right, -L * h[1]).addScaledVector(axis, -L * h[2]) };
+      adsM.lookAt(eye, w.ads.look, upv); w.viewQuat = new THREE.Quaternion().setFromRotationMatrix(adsM);
+    } else if (rear && front) {
       // מיישרים את שתי הנקודות למישור האורך של הנשק כדי שהמבט לא יסטה הצידה
       const side = new THREE.Vector3().crossVectors(axis, gunUp).normalize(), flat = p => p.clone().addScaledVector(side, -p.clone().sub(mean).dot(side));
       const r0 = flat(rear), f0 = flat(front), dir = f0.clone().sub(r0).normalize();
