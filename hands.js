@@ -1,11 +1,11 @@
-// ידיים בכפפות ושרוולים שנבנים בקוד ומוצמדים לעצמות השלד של המודל,
+// ידיים חשופות ושרוולים שנבנים בקוד ומוצמדים לעצמות השלד של המודל,
 // כך שהם נעים עם האנימציות המקוריות (אחיזה, ירי, החלפת מחסנית) בלי להשתמש ברשתות הידיים שבקובץ.
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/addons/geometries/ConvexGeometry.js';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const FINGERS = ['thumb', 'index', 'middle', 'ring', 'pink'];
-const WIDTH = { thumb: 1.12, index: 0.98, middle: 1.0, ring: 0.94, pink: 0.82 };
+const WIDTH = { thumb: 1.1, index: 0.96, middle: 1.0, ring: 0.93, pink: 0.8 };
 const wp = o => o.getWorldPosition(new THREE.Vector3());
 
 function noiseTexture(size, contrast, repeat) {
@@ -23,6 +23,8 @@ function noiseTexture(size, contrast, repeat) {
 export function makeArmMaterials() {
   const weave = noiseTexture(64, 70, 3), cloth = noiseTexture(64, 110, 6);
   return {
+    skin: new THREE.MeshStandardMaterial({ color: 0xc8997a, roughness: 0.58, metalness: 0 }),
+    nail: new THREE.MeshStandardMaterial({ color: 0xe3c2b0, roughness: 0.3, metalness: 0 }),
     glove: new THREE.MeshStandardMaterial({ color: 0x2f3237, roughness: 0.92, metalness: 0, bumpMap: weave, bumpScale: 2.2 }),
     leather: new THREE.MeshStandardMaterial({ color: 0x6f5a41, roughness: 0.7, metalness: 0, bumpMap: cloth, bumpScale: 1.0 }),
     hard: new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.42, metalness: 0.15 }),
@@ -82,7 +84,7 @@ export function buildArms(model, M) {
     // אצבע: P[0] בסיס המסרק בתוך כף היד, P[1] מפרק האצבע
     const knuckle = f => chains[f].P[chains[f].P.length - 4], meta = f => chains[f].P[Math.max(0, chains[f].P.length - 5)];
     const span = knuckle(four[0]).distanceTo(knuckle(four[four.length - 1])) / (four.length - 1);
-    const R = span * 0.52, wrist = wp(H);
+    const R = span * 0.47, wrist = wp(H);
     const center = four.reduce((c, f) => c.add(knuckle(f)), new THREE.Vector3()).multiplyScalar(1 / four.length).lerp(wrist, 0.5);
     // כיוון גב כף היד
     const across = knuckle(four[0]).clone().sub(knuckle(four[four.length - 1])).normalize();
@@ -92,15 +94,10 @@ export function buildArms(model, M) {
 
     // כף היד: גוף קמור מעוגל סביב המסרקים, המפרקים ושורש כף היד
     const palmS = [];
-    for (const f of four) { const w = WIDTH[f]; palmS.push([knuckle(f), R * 1.02 * w]); palmS.push([meta(f).clone().lerp(knuckle(f), 0.15), R * 1.0 * w]); }
+    for (const f of four) { const w = WIDTH[f]; palmS.push([knuckle(f), R * 1.0 * w]); palmS.push([meta(f).clone().lerp(knuckle(f), 0.15), R * 0.98 * w]); }
     palmS.push([wrist.clone().addScaledVector(across, R * 0.9), R * 1.1], [wrist.clone().addScaledVector(across, -R * 0.9), R * 1.1]);
     if (chains.thumb) palmS.push([chains.thumb.P[0], R * 1.2], [chains.thumb.P[0].clone().lerp(chains.thumb.P[1], 0.6), R * 1.12]);
-    put(H, hull(palmS, M.glove));
-    // לוח עור על גב כף היד + מגן מפרקים קשיח
-    const off = (p, k) => p.clone().addScaledVector(back, R * k);
-    put(H, hull(four.map(f => [off(knuckle(f).clone().lerp(wrist, 0.42), 0.72), R * 0.42]).concat(four.map(f => [off(knuckle(f).clone().lerp(wrist, 0.12), 0.74), R * 0.42])), M.leather));
-    for (const f of four) put(H, hull([[off(knuckle(f), 0.7), R * 0.56 * WIDTH[f]], [off(knuckle(f).clone().lerp(wrist, 0.1), 0.72), R * 0.5 * WIDTH[f]]], M.hard));
-
+    put(H, hull(palmS, M.skin));
     // האצבעות: כל מקטע מוצמד לעצם שלו
     for (const f of Object.keys(chains)) {
       const { bones: ch, P } = chains[f], n = P.length - 1, first = f === 'thumb' ? Math.max(0, n - 3) : n - 3;
@@ -108,8 +105,15 @@ export function buildArms(model, M) {
         const i = k - first, r1 = R * WIDTH[f] * (0.98 - 0.09 * i), r2 = R * WIDTH[f] * (0.9 - 0.09 * i);
         // קצה האצבע מעט קצר יותר מעצם ה-end כדי שלא יבלוט
         const b = k === n - 1 ? P[k].clone().lerp(P[k + 1], 0.8) : P[k + 1];
-        put(ch[k], segment(P[k], b, r1, k === n - 1 ? r2 * 0.92 : r2, M.glove));
-        if (i > 0 || f !== 'thumb') put(ch[k], ring(P[k].clone().lerp(b, 0.42), P[k].clone().lerp(b, 0.58), r1 * 1.015, M.glove));   // תפר
+        put(ch[k], segment(P[k], b, r1, k === n - 1 ? r2 * 0.9 : r2, M.skin));
+        if (k === n - 1 && f !== 'thumb') {          // ציפורן על גב קצה האצבע
+          const dir = b.clone().sub(P[k]).normalize(), up = back.clone().addScaledVector(dir, -back.dot(dir)).normalize();
+          const nail = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), M.nail);
+          nail.scale.set(r2 * 0.66, r2 * 0.2, r2 * 0.8);
+          nail.position.copy(P[k]).lerp(b, 0.78).addScaledVector(up, r2 * 0.78);
+          nail.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(up, dir), up, dir));
+          put(ch[k], nail);
+        }
       }
     }
 
@@ -118,10 +122,9 @@ export function buildArms(model, M) {
     if (F) {
       const elbow = wp(F), dir = elbow.clone().sub(wrist), wr = R * 2.05;
       const at = t => wrist.clone().addScaledVector(dir, t);
-      put(F, segment(at(-0.02), at(0.2), wr * 0.98, wr * 1.04, M.glove));           // חפת הכפפה
-      put(F, ring(at(0.07), at(0.12), wr * 1.08, M.hard));                             // רצועת סקוטש
-      put(F, segment(at(0.17), at(1.0), wr * 1.16, wr * 1.42, M.sleeve));                // שרוול
-      put(F, ring(at(0.165), at(0.2), wr * 1.22, M.sleeve));                           // שולי השרוול
+      put(F, segment(at(-0.03), at(0.34), wr * 0.9, wr * 1.08, M.skin));              // פרק היד ותחילת האמה
+      put(F, segment(at(0.26), at(1.0), wr * 1.2, wr * 1.42, M.sleeve));               // שרוול
+      put(F, ring(at(0.255), at(0.30), wr * 1.25, M.sleeve));                          // שולי השרוול
       const U = F.parent && F.parent.isBone ? F.parent : null;
       if (U) put(U, segment(elbow, wp(U), wr * 1.44, wr * 1.7, M.sleeve));
     }
