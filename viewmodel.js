@@ -77,7 +77,11 @@ export async function initViewmodel(canvas, ids) {
   const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 5000);
   scene.add(camera);
   const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(-0.5, 1.2, 0.8); camera.add(key); camera.add(key.target); key.target.position.set(0, 0, -1);
-  camera.add(new THREE.HemisphereLight(0xffffff, 0x50505a, 0.7));
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x50505a, 0.7); camera.add(hemi);
+  // תאורה מסתגלת לחדר: יעד שמתעדכן מדגימת המצלמה, והתאורה בפועל נעה אליו בהדרגה
+  const env = { exposure: 1.2, key: 2.2, tint: new THREE.Color(1, 1, 1) }, envNow = { exposure: 1.2, key: 2.2 }, white = new THREE.Color(1, 1, 1);
+  // נדנוד הנשק (מאחר אחרי סיבוב הטלפון וחוזר), ורתע מרוסן של המצלמה בירי
+  const sway = { x: 0, y: 0, tx: 0, ty: 0 }, kick = { t: 9, yaw: 0 };
   const flashMap = flashTexture(), loader = new GLTFLoader();
   const _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _t = new THREE.Vector3();
 
@@ -147,6 +151,16 @@ export async function initViewmodel(canvas, ids) {
     if (w.hip && !locating) {
       const k = adsT * adsT * (3 - 2 * adsT);
       camera.position.lerpVectors(w.hip.eye, w.ads.eye, k); camera.quaternion.copy(w.viewQuat);
+      const L = w.len || w.depth, calm = 1 - 0.75 * k;      // בתוך הכוונות הכול מתון יותר
+      // נשימה עדינה במנוחה
+      camera.translateY(Math.sin(clock * 1.6) * L * 0.0016 * calm); camera.translateX(Math.sin(clock * 0.8) * L * 0.0012 * calm);
+      // נדנוד: סיבוב ימינה מזיז את הנשק מעט שמאלה (הוא "מאחר"), והרמה מורידה אותו מעט
+      camera.rotateY(-sway.x * calm); camera.rotateX(sway.y * calm);
+      // רתע: בעיטה קצרה למעלה ואחורה שדועכת מהר
+      if (kick.t < 0.5) {
+        const a = Math.exp(-kick.t * 15) * Math.min(1, kick.t * 90) * (1 - 0.4 * k);
+        camera.rotateX(0.013 * a); camera.rotateY(kick.yaw * a); camera.translateZ(L * 0.006 * a);
+      }
     }
     camera.updateMatrixWorld(true);
   }
@@ -184,7 +198,7 @@ export async function initViewmodel(canvas, ids) {
     for (const p of P) { const d = p.clone().sub(mean), perp = d.addScaledVector(axis, -d.dot(axis)); if (perp.dot(worldUp) > 0 && perp.length() > best) { best = perp.length(); gunUp = perp.clone().normalize(); } }
     gunUp = gunUp.lerp(worldUp.clone().addScaledVector(axis, -worldUp.dot(axis)).normalize(), 0.5).normalize();
     let aMin = Infinity, aMax = -Infinity; const ax = P.map(p => { const a = p.clone().sub(mean).dot(axis); aMin = Math.min(aMin, a); aMax = Math.max(aMax, a); return a; });
-    const L = aMax - aMin, top = (lo, hi) => { let b = null, bh = -Infinity; P.forEach((p, i) => { const t = (ax[i] - aMin) / L; if (t < lo || t > hi) return; const h = p.clone().sub(mean).dot(gunUp); if (h > bh) { bh = h; b = p; } }); return b; };
+    const L = aMax - aMin; w.len = L; const top = (lo, hi) => { let b = null, bh = -Infinity; P.forEach((p, i) => { const t = (ax[i] - aMin) / L; if (t < lo || t > hi) return; const h = p.clone().sub(mean).dot(gunUp); if (h > bh) { bh = h; b = p; } }); return b; };
     const rear = top(w.def.sight ? w.def.sight[0] : 0.12, w.def.sight ? w.def.sight[1] : 0.5), front = top(w.def.sight ? w.def.sight[2] : 0.62, 1.0);
     if (w.lens) {      // כוונת אופטית: מביטים דרך מרכז העדשה, במקביל לקנה
       const lc = new THREE.Box3().setFromObject(w.lens).getCenter(new THREE.Vector3()), side = new THREE.Vector3().crossVectors(axis, gunUp).normalize();
@@ -229,6 +243,11 @@ export async function initViewmodel(canvas, ids) {
     const w = active; if (!w) { renderer.clear(); return; }
     const canAds = adsWanted && w.muzzleReady && (w.current === w.A.idle || w.current === w.A.shoot);
     adsT = Math.max(0, Math.min(1, adsT + (canAds ? dt / 0.13 : -dt / 0.2)));
+    // קפיצים מרוסנים לנדנוד, והתקרבות הדרגתית של התאורה ליעד שנדגם מהחדר
+    const sk = 1 - Math.exp(-dt * 9); sway.x += (sway.tx - sway.x) * sk; sway.y += (sway.ty - sway.y) * sk; kick.t += dt;
+    const ek = 1 - Math.exp(-dt * 2.2);
+    envNow.exposure += (env.exposure - envNow.exposure) * ek; envNow.key += (env.key - envNow.key) * ek;
+    renderer.toneMappingExposure = envNow.exposure; key.intensity = envNow.key; hemi.color.lerp(env.tint, ek); key.color.lerp(env.tint, ek);
     w.mixer.update(dt);
     if (!w.muzzleReady && w.current === w.A.idle) locateMuzzle(w);
     syncCamera(w);
@@ -274,9 +293,17 @@ export async function initViewmodel(canvas, ids) {
     start() { if (!running) { running = true; lastTs = performance.now(); requestAnimationFrame(frame); } },
     stop() { running = false; },
     reset(id) { setWeapon(id || (active && active.id) || Object.keys(W)[0]); },
-    fire() { if (active) { play(active, 'shoot'); flashUntil = clock + 0.05; } },     // ירי מהיר קוטע את הירייה הקודמת
+    fire() { if (active) { play(active, 'shoot'); flashUntil = clock + 0.05; kick.t = 0; kick.yaw = (Math.random() - 0.5) * 0.007; } },     // ירי מהיר קוטע את הירייה הקודמת
     reload(done) { if (active) { onReloadDone = done || null; play(active, 'reload', 0.05); } },
     setAds(on) { adsWanted = !!on; },
+    // קצב הסיבוב של הטלפון (רדיאנים לשנייה) — יעד הנדנוד, מוגבל כדי שהנשק לא יברח מהמסך
+    setSway(yawRate, pitchRate) { sway.tx = Math.max(-0.05, Math.min(0.05, yawRate * 0.028)); sway.ty = Math.max(-0.04, Math.min(0.04, pitchRate * 0.024)); },
+    // צבע ממוצע של תמונת המצלמה (0–255): מתאים את בהירות הנשק והגוון שלו לחדר, עם רצפת בהירות לחדר חשוך
+    setEnv(r, g, b) {
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255, mx = Math.max(r, g, b, 1);
+      env.exposure = Math.max(0.85, Math.min(1.55, 0.6 + lum * 1.35)); env.key = Math.max(1.3, Math.min(2.6, 1.0 + lum * 2.4));
+      env.tint.setRGB(r / mx, g / mx, b / mx).lerp(white, 0.6);
+    },
     adsAmount: () => adsT,
     resize,
     // לבדיקות: ציור קליפ בזמן נתון

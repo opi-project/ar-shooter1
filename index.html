@@ -26,26 +26,14 @@
   #stage.ads #cross { opacity: .35; }
   #targets { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 
-  /* מטרה וירטואלית */
-  .target { position: absolute; left: 0; top: 0; width: 100px; pointer-events: none; will-change: transform; }
-  .target .board { background: linear-gradient(160deg, #26282c, #0e0f11); border: 2px solid #3d4046; border-radius: 6px;
-    aspect-ratio: 1.15; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    color: #fff; font-weight: 800; box-shadow: 0 6px 14px rgba(0,0,0,.45); }
-  .target .ring { width: 34%; aspect-ratio: 1; border-radius: 50%; border: 3px solid #ff5a36; margin-bottom: 6%; }
-  .target .pole { width: 5%; height: 60px; background: #1a1b1e; margin: 0 auto; }
-  .target.pop { transition: opacity .2s, filter .2s; opacity: 0; filter: brightness(3); }
-
   /* כוונת */
   #cross { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; color: #fff;
-    transform: translate(-50%,-50%); pointer-events: none; }
+    transform: translate(-50%,-50%); pointer-events: none; transition: scale .2s ease-out, opacity .14s; }
   #cross i { position: absolute; background: currentColor; box-shadow: 0 0 2px #000; }
   #cross i:nth-child(1) { left: 21px; top: 0; width: 2px; height: 14px; }
   #cross i:nth-child(2) { left: 21px; bottom: 0; width: 2px; height: 14px; }
   #cross i:nth-child(3) { top: 21px; left: 0; height: 2px; width: 14px; }
   #cross i:nth-child(4) { top: 21px; right: 0; height: 2px; width: 14px; }
-  #cross.hit { animation: hitmark .25s ease-out; }
-  @keyframes hitmark { 0% { transform: translate(-50%,-50%) scale(1.9) rotate(45deg); } 100% { transform: translate(-50%,-50%) scale(1) rotate(0); } }
-
   /* אקדח וידיים בתלת־ממד */
   #gun3d { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
   #tracer { position: absolute; left: 50%; top: 50%; width: 3px; height: 22vh; background: linear-gradient(#ff3b30, rgba(255,59,48,0));
@@ -68,19 +56,28 @@
     display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; text-shadow: 0 1px 3px #000; pointer-events: none; }
   #hpbar { width: 8px; height: 30vh; border-radius: 4px; background: rgba(255,255,255,.25); position: relative; overflow: hidden; }
   #hpfill { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; background: #fff; border-radius: 4px; transition: height .2s, background .2s; }
-  #fireBtn { position: absolute; left: calc(26px + env(safe-area-inset-left)); bottom: calc(22px + env(safe-area-inset-bottom));
-    width: 92px; height: 92px; border-radius: 50%; border: 3px solid rgba(255,255,255,.85); background: rgba(255,255,255,.18); padding: 0; }
-  #fireBtn:active { background: rgba(255,255,255,.45); }
-  #rightbox { position: absolute; right: calc(18px + env(safe-area-inset-right)); bottom: calc(22px + env(safe-area-inset-bottom));
-    display: flex; flex-direction: column; align-items: center; gap: 10px; }
-  #reloadBtn { width: 50px; height: 50px; border-radius: 50%; border: 2px solid rgba(255,255,255,.85); color: #fff; font-size: 24px; line-height: 1; padding: 0; }
-  #ammoBars { display: flex; flex-direction: column-reverse; gap: 1.5px; pointer-events: none; }
-  #ammoBars b { width: 16px; height: 3px; border-radius: 2px; background: var(--accent); }
-  #ammoTxt { font-size: 15px; font-weight: 800; text-shadow: 0 1px 3px #000; pointer-events: none; text-align: center; line-height: 1.25; direction: rtl; }
+  /* ממשק אגודלים: מרכז המסך פנוי; ירי, טעינה והחלפת נשק מתחת לאגודל ימין */
+  #hud button { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  #fireBtn { position: absolute; right: calc(22px + env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom));
+    width: 104px; height: 104px; border-radius: 50%; border: 3px solid rgba(255,255,255,.9); background: rgba(255,59,48,.3); padding: 0; }
+  #fireBtn:active { background: rgba(255,59,48,.62); transform: scale(.96); }
+  #reloadBtn { position: absolute; right: calc(142px + env(safe-area-inset-right)); bottom: calc(24px + env(safe-area-inset-bottom));
+    width: 62px; height: 62px; border-radius: 50%; border: 2px solid rgba(255,255,255,.85); color: #fff; font-size: 28px; line-height: 1; padding: 0; }
+  #reloadBtn.low { border-color: var(--accent); animation: lowPulse 1s ease-in-out infinite; }
+  #reloadBtn.empty { border-color: var(--hit); background: rgba(255,59,48,.5); animation: lowPulse .5s ease-in-out infinite; }
+  @keyframes lowPulse { 50% { transform: scale(1.13); box-shadow: 0 0 0 7px rgba(255,210,63,.28); } }
+  #swapBtn { position: absolute; right: calc(148px + env(safe-area-inset-right)); bottom: calc(98px + env(safe-area-inset-bottom));
+    width: 50px; height: 50px; border-radius: 50%; border: 2px solid rgba(255,255,255,.85); color: #fff; font-size: 22px; line-height: 1; padding: 0; }
+  #ammoBox { position: absolute; right: calc(22px + env(safe-area-inset-right)); bottom: calc(134px + env(safe-area-inset-bottom)); width: 104px; pointer-events: none; }
+  #ammoTxt { font-size: 16px; font-weight: 800; text-shadow: 0 1px 3px #000; text-align: center; line-height: 1.2; direction: rtl; }
   #ammoTxt small { display: block; font-size: 11px; font-weight: 600; opacity: .9; }
-  #swapBtn { width: 50px; height: 50px; border-radius: 50%; border: 2px solid rgba(255,255,255,.85); color: #fff; font-size: 22px; line-height: 1; padding: 0; }
+  #ammoBar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.25); overflow: hidden; margin-top: 4px; }
+  #ammoFill { height: 100%; width: 100%; background: var(--accent); transition: width .08s linear; }
+  #ammoBox.low #ammoFill { background: var(--hit); }
+  #ammoBox.low #ammoTxt span { color: var(--hit); }
+  #comboBox { position: absolute; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); font-size: 16px; font-weight: 800;
+    color: var(--accent); text-shadow: 0 1px 4px #000; pointer-events: none; direction: rtl; white-space: nowrap; }
   #wpnSel { font-size: 16px; }
-  #ammoBars b.off { background: rgba(255,255,255,.22); }
   #roster { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right));
     border-radius: 12px; padding: 6px 10px; font-size: 13px; font-weight: 600; pointer-events: none; direction: rtl; }
   #roster div { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
@@ -136,8 +133,11 @@
   <div id="hud" hidden>
     <div id="topbar"><button id="pauseBtn" class="glass" type="button">❚❚</button><span id="timer">0:00</span><span id="scoreTxt"></span></div>
     <div id="hpbox"><span id="hpnum">100</span><div id="hpbar"><div id="hpfill"></div></div></div>
+    <div id="comboBox"></div>
+    <div id="ammoBox"><div id="ammoTxt"></div><div id="ammoBar"><div id="ammoFill"></div></div></div>
+    <button id="swapBtn" class="glass" type="button" aria-label="החלפת נשק">⇄</button>
+    <button id="reloadBtn" class="glass" type="button" aria-label="טעינה">↻</button>
     <button id="fireBtn" type="button" aria-label="ירי"></button>
-    <div id="rightbox"><div id="ammoTxt"></div><div id="ammoBars"></div><button id="swapBtn" class="glass" type="button" aria-label="החלפת נשק">⇄</button><button id="reloadBtn" class="glass" type="button" aria-label="טעינה">↻</button></div>
     <div id="roster" class="glass"></div>
     <div id="msg"></div>
     <div id="dead" hidden>נפסלת<br>ממתינים לסיום הסיבוב…</div>
@@ -155,7 +155,7 @@
         <option value="ak">AK-74</option>
       </select>
     </div>
-    <p style="font-size:13px">לכל שחקן שני נשקים: הרובה שבחרתם ואקדח. לכל נשק 100 כדורים, ומחליפים ביניהם תוך כדי משחק.</p>
+    <p style="font-size:13px">לכל שחקן שני נשקים: הרובה שבחרתם ואקדח. לכל נשק 100 כדורים, ומחליפים ביניהם תוך כדי משחק. באימון לבד: גלים של מטרות, והתחמושת מתחדשת בכל גל.</p>
     <div class="row">
       <button id="hostBtn" class="big" type="button">פתיחת חדר</button>
       <button id="soloBtn" class="big alt" type="button">אימון לבד</button>
@@ -215,8 +215,15 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script type="module">
+import { askMotion, turnRate } from './motion.js';
+import { createAudio } from './audio.js';
+import { createFx } from './fx.js';
+import { createSolo } from './solo.js';
+
 const $ = id => document.getElementById(id);
 const cam = $('cam'), cross = $('cross');
+const audio = createAudio();                 // צלילים בסינתזה (נפתח בלחיצה הראשונה)
+const fx = createFx($('stage'), cross);      // סימן פגיעה, ניקוד קופץ, חלקיקים, חצי כיוון
 
 const COLORS = [
   { id: 'red',    name: 'אדום', css: '#ff3b30' },
@@ -231,7 +238,7 @@ const MODES = {
   'ffa3': { n: 3, label: '3 שחקנים — כולם על כולם' },
   'ffa4': { n: 4, label: '4 שחקנים — כולם על כולם' }
 };
-const ROUND = 180, SOLO_TIME = 60, PREFIX = 'ar-yeriot-room-';
+const ROUND = 180, PREFIX = 'ar-yeriot-room-';
 // לכל נשק 100 כדורים בסך הכול, מחולקים למחסניות. gap = זמן מינימלי בין יריות (מילישניות), auto = ירי רצוף בלחיצה ארוכה
 const WEAPONS = {
   carbine: { name: 'קרבין', mag: 25, total: 100, gap: 110, auto: true, dmg: 10 },
@@ -253,7 +260,7 @@ function resetInventory() {
   cur = primary; reloading = false; busyUntil = 0; stopAuto();      // ברירת המחדל: מתחילים עם הרובה
 }
 const stopAuto = () => { clearInterval(autoTimer); autoTimer = 0; };
-let detector = null, actx = null, camReady = false, msgTimer = 0, aimTimer = 0;
+let detector = null, camReady = false, msgTimer = 0, aimTimer = 0;
 let gun3d = null;             // תצוגת הנשק בתלת־ממד (נטענת בנפרד; המשחק עובד גם אם הטעינה נכשלת)
 const gunReady = (async () => {
   try {
@@ -272,18 +279,10 @@ const gunReady = (async () => {
 })();
 
 /* ================= מצלמה, חיישנים, צליל ================= */
-let ori = null;
-function askMotion() {
-  try {
-    const D = window.DeviceOrientationEvent;
-    if (D && typeof D.requestPermission === 'function') D.requestPermission().catch(() => {});
-  } catch (e) {}
-  window.addEventListener('deviceorientation', e => { if (e.alpha != null && e.beta != null) ori = e; });
-}
 async function initDevice() {
   if (camReady) return true;
-  askMotion();   // חייב לקרות בתוך לחיצה
-  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) { actx = null; }
+  askMotion();      // חייב לקרות בתוך לחיצה (iOS)
+  audio.unlock();   // פתיחת ה-AudioContext בלחיצה הראשונה (iOS)
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     $('err').textContent = 'אין גישה למצלמה. צריך לפתוח את הדף ב-Safari או Chrome דרך כתובת https.';
     return false;
@@ -301,27 +300,6 @@ async function initDevice() {
   loadDetector();
   return true;
 }
-function shotSound() {
-  if (!actx) return;
-  const t = actx.currentTime, len = 0.28;
-  const buf = actx.createBuffer(1, Math.floor(actx.sampleRate * len), actx.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 3);
-  const src = actx.createBufferSource(); src.buffer = buf;
-  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(5000, t); lp.frequency.exponentialRampToValueAtTime(500, t + len);
-  const g = actx.createGain(); g.gain.value = 0.9;
-  src.connect(lp); lp.connect(g); g.connect(actx.destination); src.start(t);
-  tone(160, 0, 0.18, 'sine', 0.8, 40);
-}
-function tone(freq, when = 0, dur = 0.05, type = 'square', vol = 0.25, endFreq = 0) {
-  if (!actx) return;
-  const t = actx.currentTime + when, o = actx.createOscillator(), g = actx.createGain();
-  o.type = type; o.frequency.setValueAtTime(freq, t);
-  if (endFreq) o.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
-}
-
 /* ================= זיהוי אדם + צבע ================= */
 async function loadDetector() {
   const st = $('status');
@@ -529,7 +507,7 @@ function backToMenu(text) {
   peer = null; hostConn = null; conns.clear(); G = null; role = 'solo'; lastPhase = '';
   clearInterval(hostTick); clearInterval(soloTick);
   stopAuto(); if (gun3d) gun3d.stop();
-  $('hud').hidden = true; clearTargets(); show('menu'); $('err').textContent = text || '';
+  $('hud').hidden = true; solo.stop(); fx.clear(); show('menu'); $('err').textContent = text || '';
 }
 
 /* ================= מצב משחק ותצוגה ================= */
@@ -541,8 +519,8 @@ function applyState(s) {
   G = s;
   if (G.phase !== lastPhase) {
     if (G.phase === 'lobby') { $('hud').hidden = true; show('lobby'); if (gun3d) gun3d.stop(); }
-    if (G.phase === 'play') { resetInventory(); paused = false; $('hud').hidden = false; show(null); if (gun3d) { gun3d.resize(); gun3d.setWeapon(gun3d.has(cur) ? cur : SECONDARY); gun3d.start(); } if (role === 'solo') spawnTargets(); }
-    if (G.phase === 'over') { stopAuto(); setAds(false); if (gun3d) gun3d.stop(); $('hud').hidden = true; clearTargets(); renderOver(); show('over'); tone(660, 0, .15, 'sine', .4); tone(880, .16, .25, 'sine', .4); }
+    if (G.phase === 'play') { resetInventory(); paused = false; $('hud').hidden = false; show(null); if (gun3d) { gun3d.resize(); gun3d.setWeapon(gun3d.has(cur) ? cur : SECONDARY); gun3d.start(); } if (role === 'solo') beginSolo(); }
+    if (G.phase === 'over') { stopAuto(); setAds(false); if (gun3d) gun3d.stop(); $('hud').hidden = true; solo.stop(); fx.clear(); renderOver(); show('over'); if (role === 'solo') audio.over(); else audio.win(); }
     lastPhase = G.phase;
   }
   if (G.phase === 'lobby') renderLobby();
@@ -574,27 +552,30 @@ function pickColor(c) {
   else if (hostConn) hostConn.send({ t: 'color', color: c });
 }
 function renderHud() {
-  const my = myPlayer() || { hp: 100 };
-  $('timer').textContent = fmt(G.remaining);
-  $('scoreTxt').textContent = role === 'solo' ? '· ' + (G.score || 0) + ' נק׳' : '';
+  const my = myPlayer() || { hp: 100 }, isSolo = role === 'solo';
+  $('timer').textContent = isSolo ? 'גל ' + (G.wave || 1) : fmt(G.remaining);
+  $('scoreTxt').textContent = isSolo ? '· ' + (G.score || 0).toLocaleString('en') + ' נק׳' : '';
+  $('comboBox').textContent = isSolo && G.combo >= 2 ? 'קומבו ' + G.combo + (G.mult > 1 ? ' · x' + G.mult : '') : '';
   $('hpnum').textContent = my.hp;
   $('hpfill').style.height = my.hp + '%';
   $('hpfill').style.background = my.hp <= 40 ? 'var(--hit)' : '#fff';
-  $('hpbox').hidden = role === 'solo';
-  $('dead').hidden = !(role !== 'solo' && my.hp <= 0);
-  let bars = '';
-  const W = WEAPONS[cur], a = inv[cur] || { mag: 0, reserve: 0 };
-  for (let i = 0; i < W.mag; i++) bars += `<b class="${i < a.mag ? '' : 'off'}"></b>`;
-  $('ammoBars').innerHTML = bars;
+  $('dead').hidden = !(!isSolo && my.hp <= 0);
+  const W = WEAPONS[cur], a = inv[cur] || { mag: 0, reserve: 0 }, low = a.mag <= Math.ceil(W.mag * 0.25);
   $('ammoTxt').innerHTML = `<span dir="ltr">${a.mag} / ${a.reserve}</span><small>${W.name}</small>`;
-  const ro = $('roster'); ro.hidden = role === 'solo';
-  if (role !== 'solo') ro.innerHTML = G.players.map(p =>
+  $('ammoFill').style.width = (a.mag / W.mag * 100) + '%';
+  $('ammoBox').classList.toggle('low', low);
+  // כפתור הטעינה מהבהב כשהמחסנית נמוכה, ומהבהב חזק יותר כשהיא ריקה
+  $('reloadBtn').classList.toggle('low', low && a.mag > 0 && a.reserve > 0 && !reloading);
+  $('reloadBtn').classList.toggle('empty', a.mag === 0 && a.reserve > 0 && !reloading);
+  const ro = $('roster'); ro.hidden = isSolo;
+  if (!isSolo) ro.innerHTML = G.players.map(p =>
     `<div class="${p.hp <= 0 ? 'out' : ''}"><span class="dot" style="background:${colorOf(p.color).css}"></span>${esc(p.name)}<span class="mini"><i style="width:${p.hp}%"></i></span></div>`).join('');
 }
 function renderOver() {
   if (role === 'solo') {
-    $('overTitle').textContent = 'נגמר הזמן';
-    $('results').innerHTML = `<div style="font-size:26px;font-weight:800">${G.score || 0} נקודות</div>`;
+    $('overTitle').textContent = 'המשחק נגמר';
+    $('results').innerHTML = `<div style="font-size:26px;font-weight:800">${(G.score || 0).toLocaleString('en')} נקודות</div>` +
+      `<div>הגעת לגל ${G.wave || 1}</div><div style="color:#8b93a0">שיא אישי: ${(G.best || 0).toLocaleString('en')}</div>`;
     $('againBtn').hidden = false;
   } else {
     $('overTitle').textContent = G.winner === 'תיקו' ? 'תיקו' : 'ניצחון: ' + G.winner;
@@ -614,10 +595,10 @@ function handleEvent(ev) {
   if (ev.to === me.id) {
     $('dmg').classList.add('on'); setTimeout(() => $('dmg').classList.remove('on'), 60);
     if (navigator.vibrate) navigator.vibrate(ev.dead ? [120, 60, 200] : 120);
-    tone(120, 0, .2, 'sawtooth', .5, 60);
+    audio.hurt();
     say(ev.dead ? name(ev.from) + ' חיסל/ה אותך' : 'נפגעת!', 900);
   } else if (ev.from === me.id) {
-    replay(cross, 'hit'); tone(1200, 0, .06, 'sine', .35);
+    fx.hitmarker(ev.dead); audio.hit(); if (ev.dead) audio.kill();
     say(ev.dead ? 'חיסלת את ' + name(ev.to) + '!' : 'פגיעה ב' + name(ev.to), ev.dead ? 1400 : 700);
   }
 }
@@ -629,13 +610,14 @@ function shoot() {
   const W = WEAPONS[cur], a = inv[cur], now = performance.now();
   if (now < busyUntil || now - lastShot < W.gap - 8) return true;
   lastShot = now;
-  if (a.mag <= 0) { tone(900, 0, .04); say(a.reserve > 0 ? 'מחסנית ריקה — טעינה' : 'נגמרה התחמושת — החליפו נשק'); return false; }
+  if (a.mag <= 0) { audio.empty(); renderHud(); say(a.reserve > 0 ? 'מחסנית ריקה — טעינה' : 'נגמרה התחמושת — החליפו נשק'); return false; }
   a.mag--;
-  shotSound(); if (navigator.vibrate) navigator.vibrate(25);
+  audio.shot(cur); if (navigator.vibrate) navigator.vibrate(25);
   if (gun3d) gun3d.fire();
+  fx.crossKick(WEAPONS[cur].auto ? 1.4 : 1.6);      // הכוונת מתרחבת בירייה ונסגרת חזרה
   for (const id of ['screenflash', 'tracer']) $(id).classList.add('on');
   setTimeout(() => { for (const id of ['screenflash', 'tracer']) $(id).classList.remove('on'); }, 50);
-  if (role === 'solo') soloShot();
+  if (role === 'solo') solo.shot();
   else {
     const t = aimTarget();
     if (t) { if (role === 'host') resolveHit('host', t, cur); else if (hostConn) hostConn.send({ t: 'hit', target: t, w: cur }); }
@@ -662,7 +644,7 @@ function reload() {
   reloading = true; stopAuto(); setAds(false);
   const ms = (gun3d ? gun3d.reloadSeconds(id) : 2) * 1000;
   if (gun3d) gun3d.reload();
-  tone(420, ms * 0.2 / 1000, 0.05); tone(650, ms * 0.62 / 1000, 0.06); tone(300, ms * 0.63 / 1000, 0.08, 'sine', 0.4); tone(900, ms * 0.85 / 1000, 0.04);
+  audio.reload(ms); renderHud();
   setTimeout(() => {
     if (!reloading || cur !== id) return;      // הוחלף נשק או נגמר המשחק באמצע
     const n = Math.min(W.mag - a.mag, a.reserve); a.mag += n; a.reserve -= n;
@@ -677,126 +659,60 @@ function switchWeapon() {
   cur = next;
   if (gun3d) gun3d.setWeapon(cur);
   busyUntil = performance.now() + (gun3d ? gun3d.takeSeconds(cur) : 0.3) * 1000;
-  tone(500, 0, 0.04); tone(760, 0.08, 0.04);
+  audio.swap();
   renderHud();
 }
 
-/* ================= אימון לבד: מטרות וירטואליות של 500 ================= */
-let targets = [];
-const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const crossP = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-// בסיס המצלמה בעולם מתוך חיישן הכיוון: f קדימה, u למעלה על המסך, r ימינה
-function basis() {
-  if (!ori) return null;
-  const k = Math.PI / 180, a = ori.alpha * k, b = ori.beta * k, g = ori.gamma * k;
-  const cA = Math.cos(a), sA = Math.sin(a), cB = Math.cos(b), sB = Math.sin(b), cG = Math.cos(g), sG = Math.sin(g);
-  const X = [cA * cG - sA * sB * sG, cG * sA + cA * sB * sG, -cB * sG];
-  const Y = [-cB * sA, cA * cB, sB];
-  const Z = [cG * sA * sB + cA * sG, sA * sG - cA * cG * sB, cB * cG];
-  const f = [-Z[0], -Z[1], -Z[2]];
-  // "למעלה" על המסך = ציר המכשיר שהכי קרוב לכיוון מעלה בעולם (עובד לאורך ולרוחב)
-  const cands = [X, [-X[0], -X[1], -X[2]], Y, [-Y[0], -Y[1], -Y[2]]];
-  let u = cands[0]; for (const c of cands) if (c[2] > u[2]) u = c;
-  return { f, u, r: crossP(f, u) };
-}
-// מעקב תנועה לפי תמונת המצלמה — למקרה שאין חיישן תנועה (או שלא אושר): מודדים בכמה התמונה זזה בין פריים לפריים
-const FW = 64, FH = 36, FS = 7;
-const flowC = document.createElement('canvas'); flowC.width = FW; flowC.height = FH;
-const fctx = flowC.getContext('2d', { willReadFrequently: true });
-let flowPrev = null, flowLast = 0;
-function flowStep(ts) {
-  if (ts - flowLast < 45 || cam.readyState < 2) return null;
-  flowLast = ts;
-  let cur;
-  try { fctx.drawImage(cam, 0, 0, FW, FH); const d = fctx.getImageData(0, 0, FW, FH).data; cur = new Uint8Array(FW * FH); for (let i = 0; i < cur.length; i++) cur[i] = (d[i * 4] + d[i * 4 + 1] * 2 + d[i * 4 + 2]) >> 2; }
-  catch (e) { return null; }
-  const prev = flowPrev; flowPrev = cur;
-  if (!prev) return null;
-  let best = Infinity, bx = 0, by = 0, zero = 0; const cost = {};
-  for (let dy = -FS; dy <= FS; dy++) for (let dx = -FS; dx <= FS; dx++) {
-    let sum = 0;
-    for (let y = FS; y < FH - FS; y += 2) { const r = y * FW, rp = (y - dy) * FW; for (let x = FS; x < FW - FS; x += 2) sum += Math.abs(cur[r + x] - prev[rp + x - dx]); }
-    cost[dx + ',' + dy] = sum; if (dx === 0 && dy === 0) zero = sum;
-    if (sum < best) { best = sum; bx = dx; by = dy; }
-  }
-  if (zero <= best * 1.03) return { x: 0, y: 0 };       // אין תזוזה ברורה
-  // עידון תת־פיקסלי לפי השכנים
-  const sub = (m, c, p) => (m === undefined || p === undefined || m + p - 2 * c === 0) ? 0 : Math.max(-0.5, Math.min(0.5, 0.5 * (m - p) / (m + p - 2 * c)));
-  const fx = bx + sub(cost[(bx - 1) + ',' + by], best, cost[(bx + 1) + ',' + by]), fy = by + sub(cost[bx + ',' + (by - 1)], best, cost[bx + ',' + (by + 1)]);
-  return { x: fx / FW, y: fy / FH };                      // תזוזת התוכן בחלקי מסך
-}
-function newTarget() {
-  const el = document.createElement('div'); el.className = 'target';
-  el.innerHTML = '<div class="board"><div class="ring"></div><span>500</span></div><div class="pole"></div>';
-  $('targets').appendChild(el);
-  // בלי חיישן: המטרה מתחילה מחוץ למרכז המסך, וצריך להזיז את הטלפון כדי להביא אותה לכוונת
-  const side = Math.random() < 0.5 ? -1 : 1;
-  const t = { el, dir: null, x: 0.5 + side * (0.22 + Math.random() * 0.2), y: 0.3 + Math.random() * 0.3, px: -999, py: -999, size: 0 };
-  const B = basis();
-  if (B) {
-    const h = norm([B.f[0], B.f[1], 0]), hr = [h[1], -h[0], 0];
-    const yaw = (Math.random() < 0.5 ? -1 : 1) * (12 + Math.random() * 40) * Math.PI / 180, pitch = (Math.random() * 24 - 6) * Math.PI / 180;
-    t.dir = norm([h[0] * Math.cos(yaw) + hr[0] * Math.sin(yaw), h[1] * Math.cos(yaw) + hr[1] * Math.sin(yaw), Math.tan(pitch)]);
-  }
-  targets.push(t);
-}
-function spawnTargets() {
-  clearTargets(); flowPrev = null;
-  for (let i = 0; i < 2; i++) newTarget();
+/* ================= אימון לבד: גלים, סוגי מטרות וקומבו (הלוגיקה ב-solo.js) ================= */
+const solo = createSolo({
+  root: $('targets'), cam, fx, audio, say,
+  getZoom: () => 1 + 0.3 * (gun3d && gun3d.adsAmount ? gun3d.adsAmount() : 0),
+  onChange: S => {
+    if (!G || role !== 'solo') return;
+    G.score = S.score; G.wave = S.wave; G.combo = S.combo; G.mult = S.mult; G.players[0].hp = S.hp;
+    if (G.phase === 'play') renderHud();
+  },
+  onDamage: () => {          // מטרה תוקפת פגעה: הבהוב אדום בשולי המסך
+    $('dmg').classList.add('on'); setTimeout(() => $('dmg').classList.remove('on'), 90);
+    if (navigator.vibrate) navigator.vibrate(120);
+  },
+  onWave: n => {             // בכל גל חדש התחמושת ברזרבה מתחדשת
+    if (n > 1) for (const id in inv) inv[id].reserve = WEAPONS[id].total - WEAPONS[id].mag;
+  },
+  onEnd: S => { if (!G || role !== 'solo') return; G.score = S.score; G.wave = S.wave; G.best = S.best; G.phase = 'over'; applyState(G); }
+});
+function beginSolo() {
+  solo.start();
   const st = $('status'); st.hidden = false;
-  st.textContent = basis() ? 'חיישן תנועה פעיל — המטרות קבועות בחדר' : 'אין חיישן תנועה — המטרות עוקבות אחרי תמונת המצלמה';
+  st.textContent = solo.usesGyro() ? 'חיישן תנועה פעיל — המטרות קבועות בחדר' : 'אין חיישן תנועה — המטרות עוקבות אחרי תמונת המצלמה';
   setTimeout(() => { st.hidden = true; }, 5000);
-  requestAnimationFrame(drawTargets);
-}
-function clearTargets() { targets.forEach(t => t.el.remove()); targets = []; }
-let lastT = 0;
-function drawTargets(ts) {
-  if (!targets.length) return;
-  lastT = ts;
-  const zoom = 1 + 0.3 * (gun3d && gun3d.adsAmount ? gun3d.adsAmount() : 0);
-  const W = innerWidth, H = innerHeight, focal = Math.max(W, H) * 0.85 * zoom, B = basis();
-  const flow = B ? null : flowStep(ts);
-  for (const t of targets) {
-    t.size = Math.min(W, H) * 0.3 * zoom;
-    if (B && !t.dir) {            // החיישן התחיל לעבוד באמצע: מקבעים את המטרה בעולם במקום שבו היא נראית עכשיו
-      const dx = (t.x - 0.5) * W / (focal / zoom), dy = -(t.y - 0.5) * H / (focal / zoom);
-      t.dir = norm([B.f[0] + B.r[0] * dx + B.u[0] * dy, B.f[1] + B.r[1] * dx + B.u[1] * dy, B.f[2] + B.r[2] * dx + B.u[2] * dy]);
-    }
-    if (t.dir && B) {
-      const z = dot(t.dir, B.f);
-      if (z > 0.15) { t.px = W / 2 + dot(t.dir, B.r) / z * focal; t.py = H / 2 - dot(t.dir, B.u) / z * focal; }
-      else { t.px = t.py = -9999; }
-    } else {
-      if (flow && !paused) { t.x += flow.x; t.y += flow.y; }
-      if (t.x < -0.8 || t.x > 1.8 || t.y < -0.8 || t.y > 1.8) { t.x = 0.5 + (t.x < 0.5 ? -1 : 1) * 0.3; t.y = 0.4; }   // התרחקה מדי: מחזירים לקרבת המסך
-      t.px = W / 2 + (t.x - 0.5) * W * zoom; t.py = H / 2 + (t.y - 0.5) * H * zoom;
-    }
-    t.el.style.width = t.size + 'px';
-    t.el.style.transform = `translate(${t.px - t.size / 2}px, ${t.py - t.size * 0.43}px)`;
-  }
-  requestAnimationFrame(drawTargets);
-}
-function soloShot() {
-  const W = innerWidth, H = innerHeight;
-  const t = targets.find(t => Math.abs(t.px - W / 2) < t.size * 0.5 && Math.abs(t.py - H / 2) < t.size * 0.45);
-  if (!t) return;
-  G.score += 500; replay(cross, 'hit'); tone(1200, 0, .06, 'sine', .35); say('+500', 500);
-  t.el.classList.add('pop'); const el = t.el; setTimeout(() => el.remove(), 220);
-  targets = targets.filter(x => x !== t);
-  setTimeout(() => { if (G && role === 'solo' && G.phase === 'play') newTarget(); }, 500);
 }
 function startSolo() {
   role = 'solo'; me.id = 'solo'; lastPhase = '';
-  applyState({ mode: 'solo', phase: 'play', players: [{ id: 'solo', name: me.name, color: 'red', hp: 100, kills: 0 }], remaining: SOLO_TIME, score: 0 });
-  clearInterval(soloTick);
-  soloTick = setInterval(() => {
-    if (!G || role !== 'solo' || G.phase !== 'play' || paused) return;
-    G.remaining--;
-    if (G.remaining <= 0) { clearInterval(soloTick); G.phase = 'over'; }
-    applyState(G);
-  }, 1000);
+  applyState({ mode: 'solo', phase: 'play', players: [{ id: 'solo', name: me.name, color: 'red', hp: 100, kills: 0 }], remaining: 0, score: 0, wave: 1, combo: 0, mult: 1 });
 }
+
+/* ================= תחושת AR: נדנוד הנשק לפי סיבוב הטלפון, ותאורה שמסתגלת לחדר ================= */
+const envC = document.createElement('canvas'); envC.width = envC.height = 16;
+const envCtx = envC.getContext('2d', { willReadFrequently: true });
+let envLast = 0;
+function feelLoop(ts) {
+  requestAnimationFrame(feelLoop);
+  if (!G || G.phase !== 'play' || paused || !gun3d) return;
+  const r = turnRate(ts);
+  if (r && gun3d.setSway) gun3d.setSway(r.yaw, r.pitch);
+  if (ts - envLast > 1000 && gun3d.setEnv && cam.readyState >= 2) {      // פעם בשנייה: צבע ובהירות ממוצעים של תמונת המצלמה
+    envLast = ts;
+    try {
+      envCtx.drawImage(cam, 0, 0, 16, 16);
+      const d = envCtx.getImageData(0, 0, 16, 16).data; let R = 0, Gn = 0, Bl = 0;
+      for (let i = 0; i < d.length; i += 4) { R += d[i]; Gn += d[i + 1]; Bl += d[i + 2]; }
+      gun3d.setEnv(R / 256, Gn / 256, Bl / 256);
+    } catch (e) {}
+  }
+}
+requestAnimationFrame(feelLoop);
+if (location.search.includes('debug')) window.__dbg = { solo, fx, audio };      // לבדיקות אוטומטיות
 
 /* ================= אירועים ================= */
 function readName() { me.name = ($('nameIn').value || '').trim().slice(0, 12) || 'שחקן'; try { localStorage.setItem('arName', me.name); } catch (e) {} }
@@ -831,11 +747,11 @@ $('againBtn').addEventListener('click', () => {
   else if (role === 'host') { G.phase = 'lobby'; G.players.forEach(p => { p.hp = 100; p.kills = 0; }); hostBroadcast(); }
 });
 $('pauseBtn').addEventListener('click', () => {
-  paused = true; stopAuto();
+  paused = true; stopAuto(); solo.pause(true);
   $('pauseNote').textContent = role === 'solo' ? '' : 'שימו לב: המשחק ממשיך אצל שאר השחקנים.';
   show('pause');
 });
-$('resumeBtn').addEventListener('click', () => { paused = false; show(null); });
+$('resumeBtn').addEventListener('click', () => { paused = false; solo.pause(false); show(null); });
 $('fireBtn').addEventListener('pointerdown', e => { e.preventDefault(); try { $('fireBtn').setPointerCapture(e.pointerId); } catch (x) {} fireDown(); });
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) $('fireBtn').addEventListener(ev, () => { stopAuto(); clearTimeout(adsTimer); adsTimer = setTimeout(() => setAds(false), 800); });
 $('swapBtn').addEventListener('pointerdown', e => { e.preventDefault(); switchWeapon(); });
